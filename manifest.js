@@ -1217,6 +1217,21 @@ window.ARENA = {
         "03-threejs-thriller":  "providers/llamacpp/qwen3.8-flash-next-unsloth-v31-iq4-xs-ple-q8-0-projection-2slot-v0166/03-threejs-thriller/output.html",
       },
     },
+    {
+      provider: "llamacpp",
+      provider_display: "llama.cpp",
+      model: "qwen4-35b-a3b-heretic-q8",
+      model_display: "Qwen4 35B A3B Heretic Q8",
+      hosting: "local",
+      weights: "open",
+      path: "providers/llamacpp/qwen4-35b-a3b-heretic-q8",
+      added: "2026-12-04",
+      outputs: {
+        "01-car-parallax":      "providers/llamacpp/qwen4-35b-a3b-heretic-q8/01-car-parallax/output.html",
+        "02-plants-vs-zombies": "providers/llamacpp/qwen4-35b-a3b-heretic-q8/02-plants-vs-zombies/output.html",
+        "03-threejs-thriller":  "providers/llamacpp/qwen4-35b-a3b-heretic-q8/03-threejs-thriller/output.html",
+      },
+    },
 
 
 
