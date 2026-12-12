@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROOTWATCH — The midnight garden</title>
+<style>
+:root{--lime:#d5fe62;--ink:#071b1e;--pale:#fcf9dc;--muted:#a0c5ba;--edge:#38605b}
+*{box-sizing:border-box}
+body{margin:0;color:var(--pale);background:radial-gradient(ellipse at center,#17463d,#091f25 63%,#061519);font:600 15px/1.4 system-ui,sans-serif;min-height:100dvh;display:grid;place-items:center}
+main{width:min(100%,max(330px,calc(100dvh - 204px)),730px);padding:10px;position:relative}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit;border:1px solid var(--edge);border-radius:14px;padding:11px 15px;background:#193936;outline-offset:3px}
+button{cursor:pointer;font-weight:800;box-shadow:0 4px 0 #041719;touch-action:manipulation;transition:filter .16s,transform .16s}
+button:hover{filter:brightness(1.18)}
+button:active{transform:translateY(3px);box-shadow:none}
+.primary{background:var(--lime);color:#173026;border-color:#eeffbd;box-shadow:0 5px 0 #61864b,0 10px 26px #caff4621;font-size:17px}
+header,nav,.line,.row,footer{display:flex;align-items:center;gap:8px}
+header{justify-content:space-between;font-variant-numeric:tabular-nums;font-size:clamp(12px,2vw,17px)}
+label,small,.eyebrow,th{font-size:10px;letter-spacing:.14em;text-transform:uppercase;font-weight:900;color:var(--muted)}
+label{display:block}
+header button{padding:8px;min-width:36px}
+b{color:var(--lime)}
+#hp{color:#ff9278}
+#field{display:block;width:100%;aspect-ratio:1;touch-action:manipulation;cursor:crosshair}
+#tip{font-size:clamp(11px,2vw,14px);color:#c9e1c6;text-align:center;min-height:23px}
+nav{align-items:stretch;gap:6px}
+nav button{position:relative;flex:1;padding:7px 1px;font-size:clamp(11px,2vw,15px);line-height:1.3;letter-spacing:-.02em}
+nav canvas{display:block;width:36px;margin:auto}
+nav span{display:block;font-size:11px;color:var(--muted)}
+nav button[aria-pressed=true]{background:#30533b;border-color:var(--lime);outline:1px solid var(--lime);color:var(--lime)}
+#pulse{display:grid;align-content:center;color:var(--lime);background:linear-gradient(0deg,#42592d var(--fill,100%),#122e30 0)}
+#pulse strong{font-size:27px}
+#cover{position:fixed;inset:0;z-index:2;background:#0313159c;backdrop-filter:blur(5px);overflow:auto;display:flex;padding:14px}
+#cover.home{background:radial-gradient(ellipse at 50% 45%,#174336e6,#071c22f5 68%,#061418)}
+article{text-align:center;margin:auto;width:min(100%,388px);padding:clamp(15px,4vw,30px);border-radius:28px;background:linear-gradient(145deg,#20483f,#0c292b 75%);border:1px solid #557a61;box-shadow:0 25px 70px #0006,inset 0 1px #ffffff16}
+.home article{background:none;box-shadow:none;border:none;padding:0 8px}
+h1,h2{font-weight:1000;font-family:Impact,'Arial Black',system-ui,sans-serif;line-height:.97;letter-spacing:-.045em;margin:12px 0}
+h1{font-size:clamp(36px,11.7vw,57px);color:var(--lime);text-shadow:0 4px #427343,0 8px #05191a;transform:rotate(-4deg)}
+h1 i{color:var(--pale);font-style:normal}
+h2{font-size:34px;color:var(--lime)}
+article button{width:100%;margin-top:12px}
+#art{display:block;width:min(100%,55dvh);margin:0 auto}
+p{font-weight:500;color:#c1d9cc;font-size:14px}
+.eyebrow{letter-spacing:.23em;color:#ffbf89}
+.line{text-align:left;margin:14px 0;font-size:14px}
+.line canvas{width:52px}
+table{width:100%;text-align:left;font-size:14px;margin-top:20px;font-variant-numeric:tabular-nums}
+td{padding:5px;border-top:1px solid #ffffff13;overflow-wrap:anywhere;max-width:132px}td:last-child,th:last-child{text-align:right;color:var(--lime)}
+input{min-width:0;width:60%;background:#0c2225}form button{width:40%;margin:0}
+#points{font-size:42px}
+footer{margin-top:22px;justify-content:center;color:#87aca1;font-size:12px}
+footer button{margin:0;width:auto;font-size:12px;padding:6px 14px}
+@media(max-height:570px){#art{max-height:34vh;width:auto}footer{margin-top:10px}article button{margin-top:9px;padding:9px}main{padding:4px 10px}nav canvas{width:27px}}
+</style>
+</head>
+<body>
+<main id="game" inert>
+<header>
+<div><label>Heart</label><strong id="hp"></strong></div>
+<div><label>Sap</label><b id="sap"></b></div>
+<div><label>Wave</label><span id="wave"></span></div>
+<div><label>Score</label><span id="score"></span></div>
+<button id="pause" aria-label="Pause game">II</button>
+</header>
+<canvas width="1200" height="1200" id="field" aria-label="Garden. Select a plant, then tap one of six soil beds."></canvas>
+<div id="tip"></div>
+<nav id="cards" aria-label="Seed selection">
+<button id="pulse"><strong>✧</strong> Bloom<span id="timer">Ready</span></button>
+</nav>
+</main>
+<div id="cover" class="home">
+<article>
+<section id="home">
+<div class="eyebrow">The midnight garden</div>
+<h1>ROOT<i>WATCH</i></h1>
+<canvas id="art" width="800" height="492" aria-label="Three botanical sentinels face down the undead"></canvas>
+<div>Six beds. Five waves. One little heart.</div>
+<button class="primary" id="play">Plant &amp; defend &nbsp; ›</button>
+<div class="row"><button data-go="guide">Field guide</button><button data-go="ranks">Top scores</button></div>
+<footer><span id="best"></span><button class="sound">Sound: on</button></footer>
+</section>
+<section hidden id="guide">
+<div class="eyebrow">Field guide</div><h2>Hold the circle</h2>
+<p>Keep the zombies away from your heart until dawn. Pick a seed, then tap a dotted bed. Your plants fire automatically.</p>
+<div id="species"></div>
+<p>Earn sap over time and with every knockout. Tap a planted bed to upgrade it, up to tier 3. Use <b>Bloom</b> to push back the entire horde.</p>
+<small>1–3 Seeds · Q Bloom · P Pause</small>
+<button data-go="home" class="primary">Got it</button>
+</section>
+<section hidden id="ranks">
+<div class="eyebrow">Local leaderboard</div><h2>Night keepers</h2>
+<table><thead><tr><th>#</th><th>Keeper</th><th>Wave</th><th>Score</th></tr></thead><tbody id="list"></tbody></table>
+<p id="notice"></p>
+<button data-go="home">Main menu</button>
+</section>
+<section hidden id="rest">
+<div class="eyebrow">Time stands still</div><h2>Paused</h2>
+<button class="primary" id="resume">Resume</button>
+<button class="sound">Sound: on</button>
+<button data-go="home">End run &amp; exit</button>
+</section>
+<section hidden id="end">
+<div class="eyebrow" id="result"></div><h2 id="verdict"></h2>
+<b id="points"></b> pts
+<p id="detail"></p>
+<form class="row" id="record"><input aria-label="Keeper name" maxlength="14" placeholder="Your name" id="keeper" autocomplete="off"><button>Save rank</button></form>
+<button id="again" class="primary">Play again</button>
+<button data-go="home">Main menu</button>
+</section>
+</article>
+</div>
+<script>
+'use strict';
+// Plan: build the garden and its cast, run five timed attacks, then rank finished runs.
+const $=id=>document.getElementById(id),tau=Math.PI*2,{sin,cos,hypot,atan2,min,max,floor,random}=Math;
+const seeds=[
+ {name:'Briar',color:'#cefb61',cost:35,hit:15,rate:.58,range:192,about:'Quick thorns target the closest threat.'},
+ {name:'Rime',color:'#75ebff',cost:45,hit:14,rate:.84,range:216,about:'Freezing pollen slows zombies for two seconds.'},
+ {name:'Ember',color:'#ff9562',cost:60,hit:31,rate:1.52,range:192,about:'An exploding bud hits whole clusters.'}
+];
+let g,clock=0,mode='home',muted=false,audio,selected=0,slots,creeps,dust,trails,pop,hp,sap,wave,score,left,spawn,breakTime,bloom,flash,ko,message,until,age,angle;
+let board=[],local=true;
+const key='rootwatch.nightkeepers.v1';
+try{board=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(board))board=[]}catch{local=false}
+function note(f,d=.1,v=.04,end=f){
+ if(muted)return;
+ try{
+  audio??=new AudioContext();if(audio.state==='suspended')audio.resume();
+  let osc=audio.createOscillator(),a=audio.createGain(),t=audio.currentTime;
+  osc.frequency.value=f;osc.frequency.exponentialRampToValueAtTime(end,t+d);
+  a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.0001,t+d);
+  osc.connect(a);a.connect(audio.destination);osc.start();osc.stop(t+d)
+ }catch{}
+}
+function begin(canvas,scale,x=0,y=0){
+ g=canvas.getContext('2d');g.resetTransform();g.clearRect(0,0,canvas.width,canvas.height);
+ g.scale(scale,scale);g.translate(x,y);g.lineJoin=g.lineCap='round'
+}
+function shape(f,s,w){if(f){g.fillStyle=f;g.fill()}if(s){g.strokeStyle=s;g.lineWidth=w;g.stroke()}}
+const ink='#0a2325',cream='#fdfad5';
+function dot(x,y,r,f,h=r,s,w=2){g.beginPath();g.ellipse(x,y,r,h,0,0,tau);shape(f,s,w)}
+function box(x,y,w,h,r,f,s){g.beginPath();g.roundRect(x,y,w,h,r);shape(f,s,2.4)}
+function seg(x,y,a,b,s,w){g.beginPath();g.moveTo(x,y);g.lineTo(a,b);shape(null,s,w)}
+function txt(str,x,y,color,size=14){
+ g.fillStyle=color;g.font='900 '+size+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(str,x,y)
+}
+function halo(x,y,r,col){let l=g.createRadialGradient(x,y,0,x,y,r);l.addColorStop(0,col);l.addColorStop(1,col.slice(0,7)+'00');dot(x,y,r,l)}
+function leaf(x,y,a,size,col){
+ g.save();g.translate(x,y);g.rotate(a);g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(size*.22,-size*.55,size,0);g.quadraticCurveTo(size*.46,size*.55,0,0);shape(col,ink,1.4);g.restore()
+}
+function plant(x,y,type,s=1,bob=0){
+ let color=seeds[type].color;
+ g.save();g.translate(x,y);g.scale(s,s);
+ dot(0,19,23,'#02171970',6);
+ leaf(1,18,-2.74,28,'#52b273');leaf(0,18,-.5,27,'#93de68');
+ seg(0,16,0,0,'#5bad56',6);g.translate(0,bob-5);
+ for(let j=0;j<8;j++){
+  g.rotate(tau/8);
+  if(type===0)leaf(11,0,.03,18,color);
+  if(type===1)box(9,-6,17,12,4,color,ink);
+  if(type===2)dot(15,0,11,color,10,ink,2)
+ }
+ dot(0,0,17,color,17,ink,2.4);dot(-2,-2,14,'#fffaae52');
+ dot(-7,0,2.5,ink,4.4);dot(7,0,2.5,ink,4.4);
+ if(type===2){seg(-11,-6,-5,-4,ink,2);seg(11,-6,5,-4,ink,2)}
+ dot(-11,6,3,'#f6856977',1.7);dot(11,6,3,'#f6856977',1.7);
+ g.beginPath();g.arc(0,3,3,.12,3);shape(null,ink,1.7);
+ g.restore()
+}
+function dead(x,y,type,s,phase,frozen=false,hurt=false){
+ g.save();g.translate(x,y);g.scale(s,s);let k=sin(phase)*4;
+ const skin=hurt?'#fffce6':frozen?'#7deafa':type===2?'#d895dc':type===1?'#ffae8f':'#a0bcaa';
+ dot(0,17,18,'#03191b80',6);
+ g.rotate(k*.027);
+ for(let j of [-1,1]){box(j*7-4,9+j*k,9,10,2,'#46335b',ink)}
+ box(-12,-5,24,19,5,'#70466d',ink);
+ for(let j of [-1,1]){seg(j*10,4,j*18,j*k+1,ink,9);dot(j*18,j*k+1,4,skin)}
+ g.translate(0,-absSin(phase)*2);
+ box(-16,-22,32,27,9,skin,ink);dot(0,-21,11,'#ed7884',5,ink);dot(-6,-22,5,'#ff9aa0',4);
+ seg(-4,-24,-2,-20,'#923450',1.4);seg(3,-23,5,-20,'#923450',1.4);
+ for(let j of [-1,1]){dot(j*7,-10,5.6,ink);dot(j*7,-10,2.6,'#fff088')}
+ box(-5,-3,11,5,2,ink);box(-2,-3,3,3,0,cream);
+ if(type===2){box(-19,-22,38,7,2,'#d4556c',ink);box(-11,-25,5,13,1,'#ffe19e',ink)}
+ g.restore()
+}
+const absSin=t=>Math.abs(sin(t));
+function heart(x,y,r){
+ g.save();g.translate(x,y);g.scale(r,r);
+ halo(0,0,70,'#ff94598c');dot(0,0,38,'#163933',38,'#c5ec86',2);
+ leaf(0,-12,-2.4,30,'#94e979');leaf(0,-12,-.64,27,'#c6fa74');
+ g.beginPath();g.moveTo(0,24);g.bezierCurveTo(-55,-4,-19,-28,0,-12);g.bezierCurveTo(19,-28,55,-4,0,24);shape('#ff796a',ink,2.5);
+ dot(-12,-9,5,'#ffd391',3);dot(8,0,2,ink,3);dot(-8,0,2,ink,3);g.restore()
+}
+function art(){
+ begin($('art'),2,200,132);
+ halo(0,0,128,'#7bb95c88');dot(0,-14,89,'#c5ec8f',89,'#081e1d',5);
+ dot(-30,-44,17,'#abd680');dot(40,-33,8,'#abd680');
+ for(let j=-4;j<=4;j++)leaf(j*27,56,j*.29-1.55,66+cos(j*5)*27,'#458f5f');
+ for(let j of [-1,1])dead(j*118,20,j===1?2:0,1.8,clock*4+j);
+ plant(-68,40,1,1.6,3*sin(clock*3));plant(68,40,2,1.6,3*cos(clock*3));
+ plant(0,24,0,2.57,2*sin(clock*3));
+ for(let j=0;j<17;j++)txt('✦',sin(j*41)*163,cos(j*37)*94+5*sin(clock+j),'#e9ffa4',9+4*sin(clock*2+j))
+}
+const land=document.createElement('canvas');land.width=land.height=1200;
+begin(land,2,300,300);
+dot(0,0,294,'#112d32',294,'#5e8566',3);
+for(let j=0;j<110;j++){
+ g.rotate(tau/110);let l=46+random()*25;
+ leaf(227,0,random()-.5,l,['#255d4f','#306c53','#194736'][j%3]);
+ if(j%4===0)dot(269,0,2.8,'#d29066')
+}
+dot(0,0,246,'#1c483b',246,'#0c302e',7);
+dot(0,0,217,'#205243',217,'#37624b',2);
+for(let i=0;i<390;i++){
+ let a=random()*tau,r=245*Math.sqrt(random()),x=cos(a)*r,y=sin(a)*r;
+ seg(x,y,x+random()*6-3,y-5,random()>.4?'#143d3470':'#90b9624a',2);
+ if(i%21===0)dot(x,y,2,'#ffe19894')
+}
+for(let i=0;i<12;i++){
+ g.rotate(tau/12);box(245,-15,27,30,7,'#658579',ink);
+ seg(255,-6,255,6,'#27463e',3);seg(250,0,264,0,'#27463e',3)
+}
+function icon(i){let el=document.createElement('canvas');el.width=el.height=144;begin(el,2,36,40);plant(0,0,i);return el}
+seeds.forEach((s,i)=>{
+ let el=document.createElement('button');el.append(icon(i),s.name);let cost=document.createElement('span');cost.textContent=s.cost+' sap';el.append(cost);el.onclick=()=>pick(i);
+ $('cards').insertBefore(el,$('pulse'));
+ let row=document.createElement('div');row.className='line';row.append(icon(i),s.name+' · '+s.about);$('species').append(row)
+});
+function show(to){
+ mode=to;$('cover').hidden=to==='run';$('cover').classList.toggle('home',to==='home');$('game').inert=to!=='run';
+ document.querySelectorAll('section').forEach(el=>el.hidden=el.id!==to);
+ $('best').textContent='Best · '+(board[0]?.score||0);
+ if(to==='ranks'){
+  $('list').replaceChildren();
+  board.forEach((e,i)=>{let row=$('list').insertRow();for(let s of [i+1,e.name,e.wave,e.score])row.insertCell().textContent=s});
+  $('notice').textContent=!local?'Session only · storage unavailable':board.length?'Top 10 on this device':'No scores yet. Finish a run to enter.'
+ }
+}
+function say(s){message=s;until=age+2.25}
+function pick(i){
+ selected=i;seeds.forEach((s,n)=>$('cards').children[n].setAttribute('aria-pressed',n===i));
+ note(460+i*96);say(seeds[i].about)
+}
+function start(){
+ hp=8;sap=115;score=ko=bloom=flash=age=0;wave=1;angle=0;left=10;spawn=0;breakTime=5;
+ slots=Array.from({length:6},(_,i)=>({x:132*sin(i*tau/6),y:-132*cos(i*tau/6),level:0,cd:0}));
+ creeps=[];trails=[];dust=[];pop=[];show('run');pick(0);say('Tap a dotted bed to plant your first Briar.');hud()
+}
+function spark(x,y,col,n=8){
+ for(let i=0;i<n;i++){let a=random()*tau,r=random()*76+24;dust.push({x,y,col,vx:cos(a)*r,vy:sin(a)*r,life:.4})}
+}
+function hit(z,n){
+ z.life-=n;z.lit=.09;
+ if(z.life<=0){
+  score+=z.kind===2?200:80;sap+=5;ko++;spark(z.x,z.y,'#ffbc83',12);note(170,.08,.035,390);
+  pop.push({x:z.x,y:z.y,t:.7})
+ }
+}
+function summon(){
+ angle+=2.4+sin(left*3)*.34;
+ let kind=wave>=3&&left%6===0?2:wave>1&&left%3===0?1:0;
+ let life=(28+wave*10)*[1,.66,2.35][kind];
+ creeps.push({kind,life,max:life,a:angle,r:274,x:274*cos(angle),y:274*sin(angle),slow:0,lit:0,phase:0,spd:(17+wave*2)*[1,1.57,.72][kind]});
+ left--;spawn=1.52-wave*.192
+}
+function update(dt){
+ age+=dt;sap+=dt*2.2;bloom=max(0,bloom-dt);flash=max(0,flash-dt);
+ if(breakTime>0)breakTime-=dt;
+ else if(left>0&&(spawn-=dt)<=0)summon();
+ for(let z of creeps){
+  z.lit-=dt;z.slow-=dt;let v=z.spd*(z.slow>0?.43:1);
+  z.phase+=v*dt*.39;z.r-=v*dt;z.a+=sin(z.phase*.61)*.05*dt;
+  z.x=z.r*cos(z.a);z.y=z.r*sin(z.a);
+  if(z.r<49&&z.life>0){hp=max(0,hp-(z.kind===2?2:1));z.life=0;spark(z.x,z.y,'#ff6555');note(159,.26,.09,42)}
+ }
+ if(!hp)return finish(false);
+ for(let s of slots){
+  if(!s.level||(s.cd-=dt)>0)continue;
+  let seed=seeds[s.type],z=null;
+  for(let e of creeps)if(e.life>0&&(!z||e.r<z.r)&&hypot(s.x-e.x,s.y-e.y)<seed.range+s.level*8)z=e;
+  if(!z)continue;
+  let n=seed.hit*(1+(s.level-1)*.52);
+  if(s.type===1)z.slow=2;
+  for(let e of creeps)if(e.life>0&&(e===z||s.type===2&&hypot(e.x-z.x,e.y-z.y)<87))hit(e,n);
+  trails.push({x:s.x,y:s.y,X:z.x,Y:z.y,t:.18,col:seed.color,wide:s.type===2});
+  spark(z.x,z.y,seed.color,5);note(810-s.type*190,.068,.015,180);s.cd=seed.rate*(1-.09*(s.level-1))
+ }
+ creeps=creeps.filter(z=>z.life>0);
+ for(let p of dust){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt}
+ dust=dust.filter(p=>p.life>0);trails=trails.filter(p=>(p.t-=dt)>0);pop=pop.filter(p=>(p.t-=dt)>0);
+ if(!left&&!creeps.length){
+  score+=hp*50;
+  if(wave===5)return finish(true);
+  wave++;left=6+4*wave;breakTime=4;spawn=0;sap+=20;note(523,.44,.07,1046);say('Wave cleared! +20 sap · Time to upgrade.')
+ }
+}
+function finish(won){
+ show('end');note(won?392:290,.68,.09,won?1046:62);
+ $('verdict').textContent=won?'Daybreak!':'Garden overrun';
+ $('result').textContent=won?'All five waves cleared':'The night closes in';
+ $('points').textContent=score;$('detail').textContent='Wave '+wave+' / 5   ·   '+ko+' zombies stopped';
+ $('record').hidden=false
+}
+function hud(){
+ $('hp').textContent=hp+' / 8';$('sap').textContent=floor(sap);$('score').textContent=score;$('wave').textContent=wave+' / 5';
+ $('timer').textContent=bloom?Math.ceil(bloom)+' s':'Ready';$('pulse').style.setProperty('--fill',(1-bloom/18)*100+'%');
+ $('tip').textContent=age<until?message:breakTime>0?'Wave '+wave+' in '+Math.ceil(breakTime)+'…':'Tap a plant to upgrade · Bloom repels all zombies'
+}
+function render(){
+ begin($('field'),2,300,300);g.drawImage(land,-300,-300,600,600);
+ for(let i=0;i<26;i++){
+  let x=240*cos(i*4+age*.08),y=208*sin(i*5+age*.19);
+  dot(x,y,1.5+sin(age*2+i),'#d9fc8080')
+ }
+ heart(0,0,1+.04*sin(age*5));
+ if(flash)dot(0,0,(1-flash/.6)*315,'#bdff5311',undefined,'#dcffa2',6*flash);
+ for(let s of slots){
+  let {x,y,level,type}=s;
+  dot(x,y,40,'#0b302b');g.setLineDash(level?[]:[6,7]);dot(x,y,35,level?'#724235':'#3e4731',35,level?'#ac8556':'#c5e596',2.7);g.setLineDash([]);
+  if(!level)txt('+',x,y-2,'#d3ff9b',29);
+  else{
+   plant(x,y,type,1+.08*level,1.7*sin(4*age+y));
+   for(let j=0;j<level;j++)dot(x+9*(j-(level-1)*.5),y+24,3.5,'#eff987');
+   if(level<3){box(x-23,y+32,46,19,8,ink);txt('↑ '+(level*25+20),x,y+42,'#fff3b1',13)}
+  }
+ }
+ for(let z of creeps){
+  let s=[.94,.76,1.22][z.kind];dead(z.x,z.y,z.kind,s,z.phase,z.slow>0,z.lit>0);
+  let y=z.y-33*s;box(z.x-15,y,30,5,2,ink);box(z.x-15,y,30*z.life/z.max,5,2,'#ff8175')
+ }
+ for(let p of trails){
+  g.globalAlpha=p.t/.18;seg(p.x,p.y,p.X,p.Y,p.col,4);
+  if(p.wide)dot(p.X,p.Y,87*(1-g.globalAlpha),'#ff873344',undefined,p.col,3);
+  g.globalAlpha=1
+ }
+ for(let p of dust)dot(p.x,p.y,p.life*10,p.col);
+ for(let p of pop)txt('+5',p.x,p.y-36+p.t*34,'#e2ff80',17);
+ if(breakTime>0){box(-78,-236,156,30,15,ink);txt('WAVE '+wave+'   /   '+Math.ceil(breakTime)+'s',0,-221,'#eeff9f',16)}
+ hud()
+}
+$('field').onclick=e=>{
+ if(mode!=='run')return;
+ const r=$('field').getBoundingClientRect(),x=(e.clientX-r.left)*600/r.width-300,y=(e.clientY-r.top)*600/r.height-300;
+ let s=slots.find(a=>hypot(a.x-x,a.y-y)<49);
+ if(!s)return say('Choose one of the six round beds.');
+ if(s.level===3)return say('Fully grown · tier 3');
+ let cost=s.level?s.level*25+20:seeds[selected].cost;
+ if(sap<cost)return say('Need '+Math.ceil(cost-sap)+' more sap.');
+ sap-=cost;if(!s.level)s.type=selected;s.level++;spark(s.x,s.y,seeds[s.type].color,18);
+ say(seeds[s.type].name+' planted · tier '+s.level);note(311,.21,.07,690)
+};
+$('pulse').onclick=()=>{
+ if(mode!=='run'||bloom)return;
+ if(!creeps.some(z=>z.life>0))return say('Save Bloom for the horde.');
+ bloom=18;flash=.6;note(180,.5,.1,900);
+ for(let e of creeps)if(e.life>0){e.r=min(276,e.r+78);hit(e,20)}
+};
+$('record').onsubmit=e=>{
+ e.preventDefault();if(mode!=='end'||$('record').hidden)return;
+ $('record').hidden=true;
+ board.push({name:$('keeper').value.trim()||'Keeper',score,wave});board.sort((a,b)=>b.score-a.score);board=board.slice(0,10);
+ try{localStorage.setItem(key,JSON.stringify(board))}catch{local=false}
+ show('ranks')
+};
+document.querySelectorAll('[data-go]').forEach(el=>el.onclick=()=>show(el.dataset.go));
+document.querySelectorAll('.sound').forEach(el=>el.onclick=()=>{
+ muted=!muted;document.querySelectorAll('.sound').forEach(e=>e.textContent=muted?'Sound: off':'Sound: on');note(523)
+});
+$('again').onclick=$('play').onclick=start;
+$('pause').onclick=()=>show('rest');$('resume').onclick=()=>show('run');
+addEventListener('keydown',e=>{
+ if(e.repeat)return;
+ if(mode==='run'){
+  if('123'.includes(e.key))pick(+e.key-1);
+  if(e.code==='KeyQ')$('pulse').click();
+  if(e.code==='KeyP'||e.key==='Escape')show('rest')
+ }else if(mode==='rest'&&(e.code==='KeyP'||e.key==='Escape'))show('run')
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='run')show('rest')});
+let prev=0;
+function frame(t){
+ let dt=min((t-prev)/1000,.075);prev=t;clock+=dt;
+ if(mode==='home')art();
+ if(mode==='run'){update(dt);render()}
+ requestAnimationFrame(frame)
+}
+show('home');requestAnimationFrame(frame)
+</script>
+</body>
+</html>

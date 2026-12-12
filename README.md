@@ -203,6 +203,7 @@ Two independent axes are labelled:
 | OpenAI | GPT-6.2 Sol | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/openai/gpt-6.2-sol`](./providers/openai/gpt-6.2-sol) |
 | OpenAI | GPT-6.2 Astra | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/openai/gpt-6.2-astra`](./providers/openai/gpt-6.2-astra) |
 | Google | Gemini 4 Neon | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/google/gemini-4-neon`](./providers/google/gemini-4-neon) |
+| OpenAI | GPT-6.3 Astra | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/openai/gpt-6.3-astra`](./providers/openai/gpt-6.3-astra) |
 
 ## How outputs were generated
 
