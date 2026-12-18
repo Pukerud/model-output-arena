@@ -29,24 +29,27 @@ trivial to diff two models head‑to‑head.
 
 ## Compare two models
 
-![Comparing Claude Sonnet 4.6 and GPT-5.5 on the parallax-car test in compare.html](./docs/compare-screenshot.png)
+![Comparing Gemini Helium (XHigh) and NemoChonk Nano 95B Heretic MXFP4 on the parallax-car test in compare.html](./docs/compare-screenshot.png)
 
 🌐 **Try it live (no clone needed):** <https://pukerud.github.io/model-output-arena/compare.html>
 
 Or open [`compare.html`](./compare.html) in any browser (just double‑click it — **no server needed**).
 It lists every registered submission and lets you pick a test plus any two models to view **side‑by‑side**.
 
-Click either **Model A** or **Model B** to open the searchable model catalog. Each model, fine-tune,
-quantization and harness variant has its **own full-name row**; nothing is hidden inside a model family.
-Filter by provider, search by name or variant, then scroll or use ↑/↓ and Enter to select. Escape closes
-without changing the comparison. Long names wrap on desktop and mobile.
+Click either **Model A** or **Model B** to open the searchable model catalog. By default, the picker opens
+showing the **5 newest tested models** so recent runs are one click away; start typing to search the full
+catalog, use the **Latest 5 / All / API / Local** quick filters, sort **Newest** or **A–Z**, or filter by
+provider. Each model, fine-tune, quantization and harness variant has its **own full-name row**; nothing is
+hidden inside a model family. Scroll or use ↑/↓ and Enter to select; Escape closes without changing the
+comparison. Long names wrap on desktop and mobile.
 
-Provider counts are **submission counts**, not family counts: **Local (llama.cpp) (25)** means 25
-individually selectable rows. The counter shows how many match your current search. **Show all models**
-clears both filters. Provider and hosting are separate: locally hosted submissions also exist under
-Google, Qwen and llama.cpp; use All providers and search `local` to find them all.
+Provider counts are **submission counts**, not family counts, and both `local/` and `llamacpp/` archives are
+unified into a single **Local (llama.cpp)** category. Separate archived runs of the same model are clearly
+badged (`Run 1` / `Run 2`) while preserving all historical share links. **Show all models** clears all
+filters. Provider and hosting are separate: locally hosted submissions also exist under Google and Qwen;
+click the **Local** quick filter to see every local submission together.
 
-![Searchable catalog with all 25 Local submissions listed separately](./docs/model-picker.png)
+![Searchable model picker showing newest tested models and unified providers](./docs/model-picker.png)
 
 ### Quick start
 
@@ -194,7 +197,7 @@ Two independent axes are labelled:
 | OpenCode | Nemotron 3.5 Super VL Free | ☁️ API | 🔒 Proprietary | [`providers/opencode/nemotron-3.5-super-vl-free`](./providers/opencode/nemotron-3.5-super-vl-free) |
 | llama.cpp | DeepSeek V4.1 Flash 1017 Uncensored GSQ RCO IQ2_XXS | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/deepseek-v4.1-flash-1017-uncensored-gsq-rco-iq2-xxs`](./providers/llamacpp/deepseek-v4.1-flash-1017-uncensored-gsq-rco-iq2-xxs) |
 | llama.cpp | Qwen3.8 Flash Next SC117 Abliterated PLE Q8_0 | 🖥️ Local | 🔓 Open&#8209;weights | [`providers/llamacpp/iq3-s-sc117-abliterated-ple-q8`](./providers/llamacpp/iq3-s-sc117-abliterated-ple-q8) |
-| llama.cpp | Qwen3.8 Flash Next Unsloth v3.1 IQ4_XS PLE Q8_0 (2-slot) | 🔓 Open&#8209;weights | [`providers/llamacpp/iq3-s-sc117-abliterated-ple-q8`](./providers/llamacpp/iq3-s-sc117-abliterated-ple-q8) | [`providers/llamacpp/qwen3.8-flash-next-unsloth-v31-iq4-xs-ple-q8-0-projection-2slot`](./providers/llamacpp/qwen3.8-flash-next-unsloth-v31-iq4-xs-ple-q8-0-projection-2slot) |
+| llama.cpp | Qwen3.8 Flash Next Unsloth v3.1 IQ4_XS PLE Q8_0 (2-slot) | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/qwen3.8-flash-next-unsloth-v31-iq4-xs-ple-q8-0-projection-2slot`](./providers/llamacpp/qwen3.8-flash-next-unsloth-v31-iq4-xs-ple-q8-0-projection-2slot) |
 | llama.cpp | Qwen3.8 Flash Next Unsloth v3.1 IQ4_XS PLE Q8_0 (2-slot) v0166 | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/qwen3.8-flash-next-unsloth-v31-iq4-xs-ple-q8-0-projection-2slot-v0166`](./providers/llamacpp/qwen3.8-flash-next-unsloth-v31-iq4-xs-ple-q8-0-projection-2slot-v0166) |
 | llama.cpp | Qwen4 35B A3B Heretic Q8 | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/qwen4-35b-a3b-heretic-q8`](./providers/llamacpp/qwen4-35b-a3b-heretic-q8) |
 | Local (llama.cpp) | DeepSeek V4.1 Flash 1017 Uncensored (GSQ-RCO IQ2_XXS) | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/local/deepseek-v4.1-flash-1017-uncensored-gsq-rco-iq2-xxs`](./providers/local/deepseek-v4.1-flash-1017-uncensored-gsq-rco-iq2-xxs) |
