@@ -1277,6 +1277,21 @@ window.ARENA = {
         "03-threejs-thriller":  "providers/google/gemini-helium-xhigh/03-threejs-thriller/output.html",
       },
     },
+    {
+      provider: "anthropic",
+      provider_display: "Anthropic",
+      model: "claude-opus-5.5-high",
+      model_display: "Claude Opus 5.5 (High)",
+      hosting: "api",
+      weights: "closed",
+      path: "providers/anthropic/claude-opus-5.5-high",
+      added: "2026-12-18",
+      outputs: {
+        "01-car-parallax":      "providers/anthropic/claude-opus-5.5-high/01-car-parallax/output.html",
+        "02-plants-vs-zombies": "providers/anthropic/claude-opus-5.5-high/02-plants-vs-zombies/output.html",
+        "03-threejs-thriller":  "providers/anthropic/claude-opus-5.5-high/03-threejs-thriller/output.html",
+      },
+    },
 
 
 

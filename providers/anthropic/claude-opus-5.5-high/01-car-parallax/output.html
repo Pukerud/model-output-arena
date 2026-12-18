@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evening Drive — Canvas Parallax</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000}
+  canvas{display:block;width:100vw;height:100vh}
+  #hud{position:fixed;left:18px;bottom:14px;font:12px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;
+       color:rgba(255,255,255,.55);letter-spacing:.05em;user-select:none;transition:opacity .8s;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  #hud b{color:rgba(255,255,255,.8);font-weight:600}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><b>1</b> Sunset &nbsp;·&nbsp; <b>2</b> Dusk &nbsp;·&nbsp; <b>3</b> Daylight &nbsp;·&nbsp; <b>Space</b> pause &nbsp;·&nbsp; <b>H</b> hide</div>
+<script>
+(() => {
+'use strict';
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+/* ------------------------------------------------------------------ */
+/*  Deterministic noise helpers – scenery is a pure function of world  */
+/*  position, so it never "pops" and repeats only in an organic way.   */
+/* ------------------------------------------------------------------ */
+const fract = x => x - Math.floor(x);
+const hash = (i, s = 0) => fract(Math.sin(i * 127.1 + s * 311.7 + 0.5) * 43758.5453123);
+function vnoise(x, s) {
+  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  return hash(i, s) * (1 - u) + hash(i + 1, s) * u;
+}
+function fbm(x, s, oct = 4) {
+  let a = 0, amp = 0.5, fr = 1, n = 0;
+  for (let k = 0; k < oct; k++) { a += vnoise(x * fr, s + k * 17.13) * amp; n += amp; amp *= 0.5; fr *= 2.07; }
+  return a / n;
+}
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = t => t * t * (3 - 2 * t);
+
+/* ------------------------------------------------------------------ */
+/*  Colour palettes (blended smoothly when switching moods)            */
+/* ------------------------------------------------------------------ */
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const PALETTES = {
+  sunset: {
+    top: '#1b2547', mid: '#6d4470', low: '#dc7058', hor: '#ffc487', sun: '#fff2cf', glow: '#ff9348',
+    cloud: '#5a3d5e', cloudLit: '#ffae73', far: '#9a6a7c', mid2: '#6b4a68', hill: '#432f4c', treeFar: '#2f2338',
+    tree: '#1c1622', ground: '#271c27', road: '#2a262d', roadEdge: '#3a333a', line: '#efdcb4', rim: '#ffb46e',
+    body: '#203655', glass: '#ffcf9c', fog: '#ef9a6e',
+    num: { stars: 0.0, lights: 0.45, sunY: 0.555, rays: 0.55, grade: 0.16, sunR: 0.05, moon: 0 }
+  },
+  dusk: {
+    top: '#070b1f', mid: '#1b2050', low: '#4a3a6e', hor: '#c86d73', sun: '#ffd2b0', glow: '#c2506a',
+    cloud: '#22203f', cloudLit: '#8a4f74', far: '#3e3a66', mid2: '#2d2a51', hill: '#1f1d3a', treeFar: '#16142a',
+    tree: '#0c0b16', ground: '#13111e', road: '#1a1922', roadEdge: '#262430', line: '#bdb6c6', rim: '#d27a8c',
+    body: '#22385a', glass: '#8b6d9c', fog: '#5b4579',
+    num: { stars: 1.0, lights: 1.0, sunY: 0.64, rays: 0.12, grade: 0.22, sunR: 0.035, moon: 1 }
+  },
+  day: {
+    top: '#2f6fc4', mid: '#6ea8e3', low: '#b9daf2', hor: '#eef3ec', sun: '#fffdf2', glow: '#fff1c4',
+    cloud: '#c7d3e0', cloudLit: '#ffffff', far: '#9db3cc', mid2: '#7895b0', hill: '#5f8559', treeFar: '#45704a',
+    tree: '#2c4f31', ground: '#4f6b3d', road: '#47474b', roadEdge: '#5e5d5c', line: '#f6f1e2', rim: '#fff6d8',
+    body: '#25426b', glass: '#cfe6ff', fog: '#d4e3ee',
+    num: { stars: 0.0, lights: 0.0, sunY: 0.16, rays: 0.25, grade: 0.05, sunR: 0.03, moon: 0 }
+  }
+};
+function compile(p) {
+  const o = { num: { ...p.num } };
+  for (const k in p) if (k !== 'num') o[k] = hex(p[k]);
+  return o;
+}
+const COMPILED = {}; for (const k in PALETTES) COMPILED[k] = compile(PALETTES[k]);
+let palFrom = COMPILED.sunset, palTo = COMPILED.sunset, palK = 1;
+const P = compile(PALETTES.sunset); // live blended palette
+function updatePalette(dt) {
+  if (palK < 1) palK = Math.min(1, palK + dt / 3.5);
+  const t = smooth(palK);
+  for (const k in P) {
+    if (k === 'num') { for (const n in P.num) P.num[n] = lerp(palFrom.num[n], palTo.num[n], t); continue; }
+    for (let i = 0; i < 3; i++) P[k][i] = lerp(palFrom[k][i], palTo[k][i], t);
+  }
+}
+function setPalette(name) {
+  palFrom = { num: { ...P.num } }; for (const k in P) if (k !== 'num') palFrom[k] = P[k].slice();
+  palTo = COMPILED[name]; palK = 0;
+}
+const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const shade = (c, f) => f >= 0 ? mix(c, [255, 255, 255], f) : mix(c, [0, 0, 0], -f);
+
+/* ------------------------------------------------------------------ */
+/*  Layout                                                             */
+/* ------------------------------------------------------------------ */
+let HZ, ROAD_T, ROAD_B, CONTACT, LANE_Y, S, CAR_X, SPEED;
+let grainCanvas, vignetteCanvas, asphaltPattern, asphaltTile, starField = [];
+let cloudSprites = [];
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  HZ = H * 0.6;
+  ROAD_T = H * 0.765;
+  ROAD_B = H * 0.905;
+  LANE_Y = lerp(ROAD_T, ROAD_B, 0.4);
+  CONTACT = lerp(ROAD_T, ROAD_B, 0.74);
+  const L = Math.min(W * 0.4, H * 1.0, 760);
+  S = L / 410;                       // car design units -> px
+  CAR_X = W * 0.44;
+  SPEED = L * 2.1;                   // px / s at road depth
+  buildStatic();
+}
+
+function buildStatic() {
+  // Film grain
+  grainCanvas = document.createElement('canvas');
+  grainCanvas.width = grainCanvas.height = 256;
+  const g = grainCanvas.getContext('2d'), id = g.createImageData(256, 256);
+  for (let i = 0; i < id.data.length; i += 4) {
+    const v = 128 + (Math.random() - 0.5) * 255;
+    id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+
+  // Vignette
+  vignetteCanvas = document.createElement('canvas');
+  vignetteCanvas.width = Math.max(1, W); vignetteCanvas.height = Math.max(1, H);
+  const v = vignetteCanvas.getContext('2d');
+  const vg = v.createRadialGradient(W * 0.5, H * 0.52, Math.min(W, H) * 0.35, W * 0.5, H * 0.52, Math.hypot(W, H) * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(0.7, 'rgba(0,0,0,0.18)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.62)');
+  v.fillStyle = vg; v.fillRect(0, 0, W, H);
+  // letterbox-ish soft top/bottom
+  const lb = v.createLinearGradient(0, 0, 0, H);
+  lb.addColorStop(0, 'rgba(0,0,0,0.35)'); lb.addColorStop(0.08, 'rgba(0,0,0,0)');
+  lb.addColorStop(0.93, 'rgba(0,0,0,0)'); lb.addColorStop(1, 'rgba(0,0,0,0.4)');
+  v.fillStyle = lb; v.fillRect(0, 0, W, H);
+
+  // Asphalt texture tile (seamless horizontally)
+  asphaltTile = document.createElement('canvas');
+  const tw = 512, th = Math.max(8, Math.round(ROAD_B - ROAD_T));
+  asphaltTile.width = tw; asphaltTile.height = th;
+  const a = asphaltTile.getContext('2d');
+  a.clearRect(0, 0, tw, th);
+  for (let i = 0; i < tw * th * 0.06; i++) {
+    const x = Math.random() * tw, y = Math.random() * th, r = Math.random();
+    a.fillStyle = r < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
+    a.fillRect(x, y, 1 + Math.random() * 1.5, 1);
+  }
+  // tyre-polished bands
+  const bandY = [0.55, 0.86];
+  for (const b of bandY) {
+    const gy = a.createLinearGradient(0, th * (b - 0.08), 0, th * (b + 0.08));
+    gy.addColorStop(0, 'rgba(0,0,0,0)'); gy.addColorStop(0.5, 'rgba(0,0,0,0.14)'); gy.addColorStop(1, 'rgba(0,0,0,0)');
+    a.fillStyle = gy; a.fillRect(0, th * (b - 0.08), tw, th * 0.16);
+  }
+  // occasional crack-seal lines
+  a.strokeStyle = 'rgba(0,0,0,0.25)'; a.lineWidth = 1.2;
+  for (let i = 0; i < 4; i++) {
+    let x = Math.random() * tw, y = Math.random() * th;
+    a.beginPath(); a.moveTo(x, y);
+    for (let k = 0; k < 6; k++) { x += (Math.random() - 0.3) * 30; y += (Math.random() - 0.5) * 6; a.lineTo(x, y); }
+    a.stroke();
+  }
+  asphaltPattern = ctx.createPattern(asphaltTile, 'repeat-x');
+
+  // Stars
+  starField = [];
+  for (let i = 0; i < 260; i++) starField.push({ x: Math.random(), y: Math.pow(Math.random(), 1.6) * 0.55, r: Math.random() * 1.2 + 0.2, p: Math.random() * 6.28, s: 0.5 + Math.random() * 2 });
+
+  // Cloud sprites (soft, white; tinted at draw time via two passes)
+  cloudSprites = [];
+  for (let n = 0; n < 6; n++) {
+    const cw = 420, ch = 150, c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    const cc = c.getContext('2d');
+    const puffs = 14 + (Math.random() * 10 | 0);
+    for (let i = 0; i < puffs; i++) {
+      const px = cw * (0.15 + Math.random() * 0.7), py = ch * (0.45 + (Math.random() - 0.5) * 0.35);
+      const pr = ch * (0.15 + Math.random() * 0.22);
+      const rg = cc.createRadialGradient(px, py, 0, px, py, pr);
+      rg.addColorStop(0, 'rgba(255,255,255,0.55)'); rg.addColorStop(0.6, 'rgba(255,255,255,0.22)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+      cc.fillStyle = rg; cc.beginPath(); cc.arc(px, py, pr, 0, Math.PI * 2); cc.fill();
+    }
+    // flatten base
+    cc.globalCompositeOperation = 'destination-out';
+    const fb = cc.createLinearGradient(0, ch * 0.55, 0, ch);
+    fb.addColorStop(0, 'rgba(0,0,0,0)'); fb.addColorStop(1, 'rgba(0,0,0,1)');
+    cc.fillStyle = fb; cc.fillRect(0, 0, cw, ch);
+    cloudSprites.push(c);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  World state                                                        */
+/* ------------------------------------------------------------------ */
+let camX = 0, time = 0, paused = false;
+const susp = { fy: 0, fv: 0, ry: 0, rv: 0 };
+const particles = [];
+const clouds = [];
+for (let i = 0; i < 9; i++) clouds.push({ x: Math.random(), y: 0.08 + Math.random() * 0.32, sc: 0.6 + Math.random() * 0.9, spr: i % 6, d: 0.015 + Math.random() * 0.02 });
+const birds = { active: false, x: 0, y: 0, t: 0, n: 0, next: 6 };
+
+/* ------------------------------------------------------------------ */
+/*  Sky                                                                */
+/* ------------------------------------------------------------------ */
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, HZ);
+  g.addColorStop(0, rgb(P.top));
+  g.addColorStop(0.45, rgb(P.mid));
+  g.addColorStop(0.8, rgb(P.low));
+  g.addColorStop(1, rgb(P.hor));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, HZ + 2);
+  ctx.fillStyle = rgb(P.hor); ctx.fillRect(0, HZ, W, H - HZ);
+
+  // stars
+  if (P.num.stars > 0.01) {
+    for (const s of starField) {
+      const tw = 0.6 + 0.4 * Math.sin(time * s.s + s.p);
+      const fade = 1 - s.y / 0.55;
+      ctx.fillStyle = `rgba(255,248,235,${P.num.stars * tw * fade * 0.9})`;
+      ctx.fillRect(s.x * W, s.y * HZ, s.r, s.r);
+    }
+  }
+  // moon
+  if (P.num.moon > 0.01) {
+    const mx = W * 0.2, my = H * 0.17, mr = Math.min(W, H) * 0.028;
+    ctx.save();
+    ctx.globalAlpha = P.num.moon;
+    const mg = ctx.createRadialGradient(mx, my, mr, mx, my, mr * 6);
+    mg.addColorStop(0, 'rgba(220,225,255,0.18)'); mg.addColorStop(1, 'rgba(220,225,255,0)');
+    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mx, my, mr * 6, 0, 7); ctx.fill();
+    ctx.fillStyle = '#f2eedf'; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath(); ctx.arc(mx + mr * 0.45, my - mr * 0.15, mr * 0.92, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function sunPos() { return { x: W * 0.74, y: H * P.num.sunY, r: Math.min(W, H) * P.num.sunR }; }
+
+function drawSun() {
+  const s = sunPos();
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const big = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, Math.max(W, H) * 0.75);
+  big.addColorStop(0, rgb(P.glow, 0.55));
+  big.addColorStop(0.18, rgb(P.glow, 0.2));
+  big.addColorStop(1, rgb(P.glow, 0));
+  ctx.fillStyle = big; ctx.fillRect(0, 0, W, H);
+  const halo = ctx.createRadialGradient(s.x, s.y, s.r * 0.8, s.x, s.y, s.r * 4);
+  halo.addColorStop(0, rgb(P.sun, 0.6)); halo.addColorStop(1, rgb(P.sun, 0));
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 4, 0, 7); ctx.fill();
+  ctx.restore();
+  // disc (sinks behind horizon -> clipped by mountains later)
+  ctx.fillStyle = rgb(P.sun);
+  ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
+}
+
+function drawClouds(dt) {
+  for (const c of clouds) {
+    c.x -= (c.d * dt * 0.08) + 0;
+    const parallax = (camX * 0.012) / W;
+    let x = fract(c.x - parallax) * (W + 900) - 450;
+    const spr = cloudSprites[c.spr];
+    const w = spr.width * c.sc * (W / 1400 + 0.4), h = spr.height * c.sc * (W / 1400 + 0.4);
+    const y = c.y * HZ;
+    // shadow body
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(tint(spr, P.cloud), x, y, w, h);
+    // lit underside / rim toward sun
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(tint(spr, P.cloudLit), x + w * 0.02, y + h * 0.06, w, h * 0.96);
+    ctx.globalAlpha = 1;
+  }
+}
+// cached tinting of cloud sprites
+const tintCache = new Map();
+function tint(spr, col) {
+  const key = cloudSprites.indexOf(spr) + ':' + (col[0] >> 3) + ',' + (col[1] >> 3) + ',' + (col[2] >> 3);
+  let c = tintCache.get(key);
+  if (c) return c;
+  if (tintCache.size > 400) tintCache.clear();
+  c = document.createElement('canvas'); c.width = spr.width; c.height = spr.height;
+  const x = c.getContext('2d');
+  x.drawImage(spr, 0, 0);
+  x.globalCompositeOperation = 'source-in';
+  x.fillStyle = rgb(col); x.fillRect(0, 0, c.width, c.height);
+  tintCache.set(key, c);
+  return c;
+}
+
+function drawRays() {
+  if (P.num.rays < 0.02) return;
+  const s = sunPos();
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 9; i++) {
+    const a = -Math.PI + (i / 8) * Math.PI * 0.9 + 0.1 * Math.sin(time * 0.05 + i * 1.7) + Math.PI * 0.05;
+    const spread = 0.035 + 0.02 * hash(i, 3);
+    const len = Math.max(W, H) * 1.2;
+    const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, len);
+    g.addColorStop(0, rgb(P.sun, 0.09 * P.num.rays)); g.addColorStop(1, rgb(P.sun, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x + Math.cos(a - spread) * len, s.y + Math.sin(a - spread) * len);
+    ctx.lineTo(s.x + Math.cos(a + spread) * len, s.y + Math.sin(a + spread) * len);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBirds(dt) {
+  birds.next -= dt;
+  if (!birds.active && birds.next <= 0) {
+    birds.active = true; birds.x = W + 40; birds.y = H * (0.18 + Math.random() * 0.18); birds.t = 0; birds.n = 3 + (Math.random() * 5 | 0);
+  }
+  if (!birds.active) return;
+  birds.t += dt; birds.x -= dt * (W * 0.035 + 18);
+  ctx.strokeStyle = rgb(shade(P.tree, 0.05), 0.75); ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+  for (let i = 0; i < birds.n; i++) {
+    const row = Math.ceil(i / 2), side = i % 2 ? 1 : -1;
+    const bx = birds.x + row * 22, by = birds.y + side * row * 11 + Math.sin(birds.t * 0.7 + i) * 3;
+    const flap = Math.sin(birds.t * 7 + i * 1.3) * 4, sz = 6;
+    ctx.beginPath(); ctx.moveTo(bx - sz, by - flap); ctx.quadraticCurveTo(bx - sz * 0.4, by - 1, bx, by); ctx.quadraticCurveTo(bx + sz * 0.4, by - 1, bx + sz, by - flap); ctx.stroke();
+  }
+  if (birds.x < -260) { birds.active = false; birds.next = 14 + Math.random() * 18; }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Terrain layers                                                     */
+/* ------------------------------------------------------------------ */
+function ridge(f, seed, base, amp, scale, col, fogAmt, detail = 4, jag = 0) {
+  const off = camX * f;
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  const step = 4;
+  for (let x = -step; x <= W + step; x += step) {
+    const wx = (x + off) / scale;
+    let n = fbm(wx, seed, detail);
+    if (jag) n += (vnoise(wx * 9, seed + 5) - 0.5) * jag;
+    ctx.lineTo(x, base - n * amp);
+  }
+  ctx.lineTo(W, H); ctx.closePath();
+  const g = ctx.createLinearGradient(0, base - amp, 0, base + H * 0.05);
+  g.addColorStop(0, rgb(mix(col, P.rim, 0.06)));
+  g.addColorStop(0.55, rgb(col));
+  g.addColorStop(1, rgb(mix(col, P.fog, fogAmt)));
+  ctx.fillStyle = g; ctx.fill();
+}
+
+function hazeBand(y, h, a) {
+  const g = ctx.createLinearGradient(0, y - h, 0, y + h * 0.4);
+  g.addColorStop(0, rgb(P.fog, 0));
+  g.addColorStop(0.7, rgb(P.fog, a));
+  g.addColorStop(1, rgb(P.fog, 0));
+  ctx.fillStyle = g; ctx.fillRect(0, y - h, W, h * 1.4);
+}
+
+/* Tree silhouettes (batched into one path per layer) */
+function treePath(p, x, y, h, type, seed) {
+  if (type < 0.45) {               // conifer
+    const w = h * 0.36, tiers = 5;
+    p.moveTo(x - h * 0.025, y); p.lineTo(x - h * 0.025, y - h * 0.12);
+    for (let k = 0; k < tiers; k++) {
+      const ty = y - h * 0.1 - k * h * 0.18, tw = w * (1 - k / tiers * 0.82);
+      p.lineTo(x - tw, ty); p.lineTo(x - tw * 0.45, ty - h * 0.1);
+    }
+    p.lineTo(x, y - h);
+    for (let k = tiers - 1; k >= 0; k--) {
+      const ty = y - h * 0.1 - k * h * 0.18, tw = w * (1 - k / tiers * 0.82);
+      p.lineTo(x + tw * 0.45, ty - h * 0.1); p.lineTo(x + tw, ty);
+    }
+    p.lineTo(x + h * 0.025, y - h * 0.12); p.lineTo(x + h * 0.025, y); p.closePath();
+  } else if (type < 0.82) {        // broadleaf
+    p.rect(x - h * 0.03, y - h * 0.45, h * 0.06, h * 0.45);
+    const blobs = 6;
+    for (let k = 0; k < blobs; k++) {
+      const a = (k / blobs) * Math.PI * 2 + seed;
+      const rr = h * (0.17 + 0.08 * hash(seed * 10 + k, 7));
+      const bx = x + Math.cos(a) * h * 0.17, by = y - h * 0.66 + Math.sin(a) * h * 0.14;
+      p.moveTo(bx + rr, by); p.arc(bx, by, rr, 0, Math.PI * 2);
+    }
+    p.moveTo(x + h * 0.24, y - h * 0.7); p.arc(x, y - h * 0.7, h * 0.24, 0, Math.PI * 2);
+  } else {                         // cypress / poplar
+    p.rect(x - h * 0.02, y - h * 0.12, h * 0.04, h * 0.12);
+    p.moveTo(x + h * 0.1, y - h * 0.5);
+    p.ellipse(x, y - h * 0.52, h * 0.1, h * 0.46, 0, 0, Math.PI * 2);
+  }
+}
+
+function treeRow(f, spacing, baseY, hMin, hMax, col, seed, density, rimA, jitterY = 0) {
+  const off = camX * f;
+  const i0 = Math.floor((off - hMax) / spacing) - 1, i1 = Math.floor((off + W + hMax) / spacing) + 1;
+  const p = new Path2D();
+  for (let i = i0; i <= i1; i++) {
+    const grove = 0.25 + vnoise(i * 0.09, seed + 9) * 1.15;
+    if (hash(i, seed) > density * grove) continue;
+    const x = i * spacing - off + (hash(i, seed + 1) - 0.5) * spacing * 0.9;
+    const h = lerp(hMin, hMax, Math.pow(hash(i, seed + 2), 0.8)) * (0.7 + grove * 0.35);
+    const y = baseY + (hash(i, seed + 4) - 0.5) * jitterY;
+    treePath(p, x, y, h, hash(i, seed + 3), i);
+  }
+  if (rimA > 0) {
+    ctx.save(); ctx.translate(1.6, -1.2);
+    ctx.fillStyle = rgb(P.rim, rimA); ctx.fill(p);
+    ctx.restore();
+  }
+  ctx.fillStyle = rgb(col); ctx.fill(p);
+}
+
+/* Poles + catenary wires */
+function drawPoles() {
+  const f = 0.82, spacing = Math.max(W * 0.62, 520), off = camX * f;
+  const base = ROAD_T - H * 0.028, ph = H * 0.3;
+  const i0 = Math.floor(off / spacing) - 1, i1 = Math.floor((off + W) / spacing) + 1;
+  const tops = [];
+  const col = shade(P.tree, 0.04);
+  for (let i = i0; i <= i1; i++) {
+    const x = i * spacing - off + (hash(i, 41) - 0.5) * 40;
+    const lean = (hash(i, 42) - 0.5) * 0.025;
+    const h = ph * (0.94 + hash(i, 43) * 0.1);
+    tops.push({ x: x + lean * h, y: base - h });
+    ctx.save(); ctx.translate(x, base); ctx.rotate(lean);
+    ctx.fillStyle = rgb(P.rim, 0.25); ctx.fillRect(1.5, -h, 4, h);
+    ctx.fillStyle = rgb(col); ctx.fillRect(-2.5, -h, 6, h);
+    ctx.fillRect(-h * 0.11, -h * 0.93, h * 0.22, 4);          // cross arm
+    ctx.fillRect(-h * 0.07, -h * 0.82, h * 0.14, 3);
+    for (const ix of [-0.095, -0.04, 0.04, 0.095]) { ctx.fillRect(ix * h - 1.5, -h * 0.93 - 7, 3, 7); }
+    ctx.restore();
+  }
+  ctx.strokeStyle = rgb(shade(P.tree, 0.02), 0.85); ctx.lineWidth = 1;
+  for (let k = 0; k < tops.length - 1; k++) {
+    const a = tops[k], b = tops[k + 1];
+    for (const [dx, dy, sag] of [[-0.095, -0.93, 0.07], [0.095, -0.93, 0.075], [-0.04, -0.93, 0.065], [0, -0.82, 0.08]]) {
+      const ax = a.x + dx * ph, ay = base + dy * ph - 7, bx = b.x + dx * ph, by = base + dy * ph - 7;
+      ctx.beginPath(); ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 + (bx - ax) * sag, bx, by);
+      ctx.stroke();
+    }
+  }
+}
+
+/* Guardrail behind the road */
+function drawGuardrail() {
+  const off = camX, post = 78 * S, top = ROAD_T - 30 * S, h = 10 * S;
+  // posts
+  const i0 = Math.floor(off / post) - 1, i1 = Math.floor((off + W) / post) + 1;
+  for (let i = i0; i <= i1; i++) {
+    const x = i * post - off;
+    ctx.fillStyle = rgb(shade(P.roadEdge, -0.35)); ctx.fillRect(x - 2.5 * S, top, 5 * S, ROAD_T - top + 2);
+    ctx.fillStyle = rgb(P.rim, 0.18); ctx.fillRect(x + 1.2 * S, top, 1.3 * S, ROAD_T - top);
+  }
+  // rail beam (reflects the sky)
+  const g = ctx.createLinearGradient(0, top - h * 0.2, 0, top + h);
+  g.addColorStop(0, rgb(mix(P.hor, [255, 255, 255], 0.2), 0.95));
+  g.addColorStop(0.35, rgb(mix(P.low, P.roadEdge, 0.5)));
+  g.addColorStop(0.55, rgb(shade(P.roadEdge, -0.4)));
+  g.addColorStop(0.75, rgb(mix(P.mid, P.roadEdge, 0.6)));
+  g.addColorStop(1, rgb(shade(P.roadEdge, -0.5)));
+  ctx.fillStyle = g; ctx.fillRect(0, top - h * 0.1, W, h);
+  // reflectors
+  for (let i = i0; i <= i1; i++) {
+    if (i % 3) continue;
+    const x = i * post - off;
+    ctx.fillStyle = `rgba(255,${150 + 60 * P.num.lights | 0},60,${0.5 + 0.5 * P.num.lights})`;
+    ctx.fillRect(x - 2 * S, top + h * 0.3, 4 * S, 2.6 * S);
+  }
+}
+
+/* Road surface */
+function drawRoad() {
+  // verge between trees and road
+  const vg = ctx.createLinearGradient(0, ROAD_T - H * 0.05, 0, ROAD_T);
+  vg.addColorStop(0, rgb(shade(P.ground, -0.1)));
+  vg.addColorStop(1, rgb(shade(P.ground, 0.05)));
+  ctx.fillStyle = vg; ctx.fillRect(0, ROAD_T - H * 0.05, W, H * 0.05 + 1);
+
+  const g = ctx.createLinearGradient(0, ROAD_T, 0, ROAD_B);
+  g.addColorStop(0, rgb(mix(P.road, P.hor, 0.12)));
+  g.addColorStop(0.25, rgb(P.road));
+  g.addColorStop(1, rgb(shade(P.road, -0.25)));
+  ctx.fillStyle = g; ctx.fillRect(0, ROAD_T, W, ROAD_B - ROAD_T);
+  // sheen of the sky on the asphalt
+  const sp = sunPos();
+  const sh = ctx.createRadialGradient(sp.x, ROAD_T + 4, 0, sp.x, ROAD_T + 4, W * 0.5);
+  sh.addColorStop(0, rgb(P.glow, 0.18 * (1 - P.num.stars * 0.6))); sh.addColorStop(1, rgb(P.glow, 0));
+  ctx.fillStyle = sh; ctx.fillRect(0, ROAD_T, W, (ROAD_B - ROAD_T) * 0.5);
+  // texture
+  ctx.save();
+  ctx.translate(-(camX % asphaltTile.width), ROAD_T);
+  ctx.fillStyle = asphaltPattern;
+  ctx.fillRect(0, 0, W + asphaltTile.width, ROAD_B - ROAD_T);
+  ctx.restore();
+
+  // edge lines
+  ctx.fillStyle = rgb(P.line, 0.75); ctx.fillRect(0, ROAD_T + 3 * S, W, 2.2 * S);
+  ctx.fillStyle = rgb(P.line, 0.85); ctx.fillRect(0, ROAD_B - 8 * S, W, 3.2 * S);
+  // dashed centre line
+  const dash = 260 * S, gap = 430 * S, per = dash + gap;
+  let x = -(camX % per);
+  ctx.fillStyle = rgb(P.line, 0.88);
+  for (; x < W; x += per) {
+    ctx.beginPath();
+    ctx.moveTo(x, LANE_Y - 1.4 * S); ctx.lineTo(x + dash, LANE_Y - 1.4 * S);
+    ctx.lineTo(x + dash + 4 * S, LANE_Y + 1.6 * S); ctx.lineTo(x + 4 * S, LANE_Y + 1.6 * S);
+    ctx.fill();
+  }
+  // shoulder below road
+  const fg = ctx.createLinearGradient(0, ROAD_B, 0, H);
+  fg.addColorStop(0, rgb(shade(P.ground, 0.02)));
+  fg.addColorStop(1, rgb(shade(P.ground, -0.45)));
+  ctx.fillStyle = fg; ctx.fillRect(0, ROAD_B, W, H - ROAD_B);
+  // gravel
+  const step = 22 * S;
+  for (let i = Math.floor(camX / step) - 1; i < (camX + W) / step + 1; i++) {
+    if (hash(i, 77) > 0.55) continue;
+    const gx = i * step - camX, gy = ROAD_B + 3 + hash(i, 78) * (H - ROAD_B) * 0.35;
+    ctx.fillStyle = rgb(mix(P.ground, P.hor, 0.2 * hash(i, 79)), 0.6);
+    ctx.fillRect(gx, gy, 2 + hash(i, 80) * 3, 1.5 + hash(i, 81) * 1.5);
+  }
+}
+
+/* Foreground out-of-focus grass */
+function drawForeground() {
+  const f = 1.45, off = camX * f, spacing = 34;
+  ctx.save();
+  if ('filter' in ctx) ctx.filter = `blur(${Math.max(1.5, H * 0.003)}px)`;
+  const p = new Path2D();
+  const i0 = Math.floor(off / spacing) - 2, i1 = Math.floor((off + W) / spacing) + 2;
+  for (let i = i0; i <= i1; i++) {
+    const clump = vnoise(i * 0.12, 91);
+    if (clump < 0.42) continue;
+    const bx = i * spacing - off, n = 5 + (hash(i, 92) * 6 | 0);
+    for (let k = 0; k < n; k++) {
+      const x = bx + (hash(i * 13 + k, 93) - 0.5) * spacing * 1.4;
+      const h = H * (0.03 + 0.06 * clump * hash(i * 7 + k, 94));
+      const lean = (hash(i * 3 + k, 95) - 0.35) * h * 0.5 + Math.sin(time * 1.3 + i) * 2;
+      p.moveTo(x - 2.5, H + 2); p.quadraticCurveTo(x + lean * 0.4, H - h * 0.6, x + lean, H - h); p.quadraticCurveTo(x + lean * 0.4 + 1.5, H - h * 0.6, x + 2.5, H + 2);
+    }
+  }
+  ctx.fillStyle = rgb(shade(P.ground, -0.6)); ctx.fill(p);
+  ctx.restore();
+}
+
+/* ------------------------------------------------------------------ */
+/*  The car (designed in a 410-unit long local space, y-up negative)  */
+/* ------------------------------------------------------------------ */
+const WHEEL_R = 33, RIM_R = 22.5, FRONT_X = 128, REAR_X = -124, WHEEL_Y = -33;
+let bodyPath, glassPath, glassRearPath;
+function buildCarPaths() {
+  const p = new Path2D();
+  p.moveTo(-200, -46);
+  p.bezierCurveTo(-205, -56, -206, -70, -201, -84);
+  p.bezierCurveTo(-198, -93, -188, -97, -170, -99);
+  p.lineTo(-132, -102);
+  p.bezierCurveTo(-118, -104, -108, -108, -96, -116);
+  p.bezierCurveTo(-78, -130, -62, -142, -40, -147);
+  p.bezierCurveTo(-10, -152, 22, -151, 44, -145);
+  p.bezierCurveTo(64, -138, 84, -122, 104, -108);
+  p.bezierCurveTo(130, -103, 165, -100, 190, -94);
+  p.bezierCurveTo(203, -90, 209, -82, 209, -72);
+  p.bezierCurveTo(209, -62, 208, -54, 202, -46);
+  p.lineTo(171, -44);
+  p.arc(FRONT_X, WHEEL_Y, 41, -0.24, -Math.PI + 0.24, true);
+  p.lineTo(-83, -44);
+  p.arc(REAR_X, WHEEL_Y, 41, -0.24, -Math.PI + 0.24, true);
+  p.closePath();
+  bodyPath = p;
+
+  const g = new Path2D();   // front side window
+  g.moveTo(-4, -112); g.lineTo(-4, -143);
+  g.bezierCurveTo(18, -145, 36, -142, 48, -137);
+  g.bezierCurveTo(64, -128, 78, -118, 90, -110);
+  g.closePath();
+  glassPath = g;
+  const r = new Path2D();   // rear side window
+  r.moveTo(-90, -113);
+  r.bezierCurveTo(-74, -125, -58, -136, -40, -141);
+  r.bezierCurveTo(-28, -143, -18, -143.5, -12, -143.5);
+  r.lineTo(-12, -112); r.closePath();
+  glassRearPath = r;
+}
+buildCarPaths();
+
+function drawWheel(cx, cy, ang, blur) {
+  // tyre
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = '#0d0d10';
+  ctx.beginPath(); ctx.arc(0, 0, WHEEL_R, 0, 7); ctx.fill();
+  const sw = ctx.createRadialGradient(0, 0, RIM_R, 0, 0, WHEEL_R);
+  sw.addColorStop(0, '#1b1b20'); sw.addColorStop(0.6, '#25252b'); sw.addColorStop(1, '#09090b');
+  ctx.fillStyle = sw; ctx.beginPath(); ctx.arc(0, 0, WHEEL_R - 1, 0, 7); ctx.fill();
+  // sky reflection on sidewall top
+  ctx.strokeStyle = rgb(P.hor, 0.12); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, WHEEL_R - 4, -Math.PI * 0.85, -Math.PI * 0.2); ctx.stroke();
+  // tread hint (rotating) – subtle
+  ctx.strokeStyle = 'rgba(255,255,255,0.035)'; ctx.lineWidth = 1;
+  for (let k = 0; k < 18; k++) {
+    const a = ang + k * Math.PI / 9;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * (WHEEL_R - 6), Math.sin(a) * (WHEEL_R - 6)); ctx.lineTo(Math.cos(a) * (WHEEL_R - 1), Math.sin(a) * (WHEEL_R - 1)); ctx.stroke();
+  }
+  // rim barrel
+  const rg = ctx.createRadialGradient(-4, -6, 2, 0, 0, RIM_R);
+  rg.addColorStop(0, '#5d6068'); rg.addColorStop(0.75, '#2c2e33'); rg.addColorStop(1, '#a5a9b0');
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, RIM_R, 0, 7); ctx.fill();
+  // brake disc + caliper (does not rotate)
+  ctx.fillStyle = '#3d3f44'; ctx.beginPath(); ctx.arc(0, 0, RIM_R * 0.78, 0, 7); ctx.fill();
+  ctx.fillStyle = '#8f1c1c';
+  ctx.beginPath(); ctx.arc(0, 0, RIM_R * 0.74, -2.5, -1.6); ctx.arc(0, 0, RIM_R * 0.46, -1.6, -2.5, true); ctx.closePath(); ctx.fill();
+  // spokes with motion blur ghosts
+  const ghosts = blur > 0.05 ? 4 : 1;
+  for (let gI = ghosts - 1; gI >= 0; gI--) {
+    const a0 = ang - gI * blur * 0.11;
+    ctx.globalAlpha = gI === 0 ? 1 : 0.22;
+    for (let k = 0; k < 5; k++) {
+      const a = a0 + k * Math.PI * 2 / 5;
+      ctx.save(); ctx.rotate(a);
+      const sg = ctx.createLinearGradient(0, -3, 0, 3);
+      sg.addColorStop(0, '#d9dce2'); sg.addColorStop(0.5, '#9a9ea7'); sg.addColorStop(1, '#5a5d64');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(4, -2.6); ctx.lineTo(RIM_R - 1.5, -4.2); ctx.lineTo(RIM_R - 1.5, -0.6); ctx.lineTo(6, -0.4); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(4, 2.6); ctx.lineTo(RIM_R - 1.5, 4.2); ctx.lineTo(RIM_R - 1.5, 0.6); ctx.lineTo(6, 0.4); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
+  // rim lip
+  ctx.strokeStyle = '#c9ccd3'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(0, 0, RIM_R - 0.6, 0, 7); ctx.stroke();
+  ctx.strokeStyle = rgb(P.rim, 0.4); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, RIM_R - 0.6, -1.2, 0.4); ctx.stroke();
+  // hub
+  ctx.fillStyle = '#2b2d31'; ctx.beginPath(); ctx.arc(0, 0, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#b8bcc4'; ctx.beginPath(); ctx.arc(-0.8, -0.8, 2.6, 0, 7); ctx.fill();
+  for (let k = 0; k < 5; k++) { const a = ang + k * 1.2566 + 0.63; ctx.fillStyle = '#6b6e75'; ctx.beginPath(); ctx.arc(Math.cos(a) * 8, Math.sin(a) * 8, 1.1, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawCar(dt) {
+  // --- suspension: road roughness under each axle drives a spring-damper ---
+  const rough = x => (fbm(x / (180 * S), 501, 3) - 0.5) * 3.2 + (vnoise(x / (900 * S), 502) - 0.5) * 2.0;
+  const frontRoad = rough(camX + FRONT_X * S), rearRoad = rough(camX + REAR_X * S);
+  const k = 62, c = 7.5;
+  if (dt > 0) {
+    const sub = 4, h = dt / sub;
+    for (let i = 0; i < sub; i++) {
+      susp.fv += (k * (frontRoad - susp.fy) - c * susp.fv) * h; susp.fy += susp.fv * h;
+      susp.rv += (k * (rearRoad - susp.ry) - c * susp.rv) * h; susp.ry += susp.rv * h;
+    }
+  }
+  const idle = Math.sin(time * 9.5) * 0.12 + Math.sin(time * 1.6) * 0.5; // engine shiver + gentle float
+  const heave = (susp.fy + susp.ry) * 0.5 + idle;
+  const pitch = Math.atan2(susp.fy - susp.ry, FRONT_X - REAR_X) * 0.9;
+  const wheelAng = camX / (WHEEL_R * S);
+  const blur = clamp(SPEED / (WHEEL_R * S) / 25, 0, 1);
+
+  ctx.save();
+  ctx.translate(CAR_X, CONTACT);
+  ctx.scale(S, S);
+
+  // contact shadow
+  const sg = ctx.createRadialGradient(0, -2, 10, 0, -2, 230);
+  sg.addColorStop(0, 'rgba(0,0,0,0.55)'); sg.addColorStop(0.7, 'rgba(0,0,0,0.25)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save(); ctx.scale(1, 0.09); ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(0, -2 / 0.09, 230, 0, 7); ctx.fill(); ctx.restore();
+  for (const wx of [FRONT_X, REAR_X]) {
+    const wg = ctx.createRadialGradient(wx, 0, 2, wx, 0, 40);
+    wg.addColorStop(0, 'rgba(0,0,0,0.7)'); wg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save(); ctx.scale(1, 0.12); ctx.fillStyle = wg; ctx.beginPath(); ctx.arc(wx, 0, 40, 0, 7); ctx.fill(); ctx.restore();
+  }
+
+  // headlight beam on the road (in world, before body)
+  if (P.num.lights > 0.02) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const bx = 206, by = -74 + heave;
+    const bg = ctx.createLinearGradient(bx, 0, bx + 520, 0);
+    bg.addColorStop(0, `rgba(255,236,200,${0.17 * P.num.lights})`); bg.addColorStop(0.6, `rgba(255,236,200,${0.05 * P.num.lights})`); bg.addColorStop(1, 'rgba(255,236,200,0)');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 520, by - 40); ctx.lineTo(bx + 560, 6); ctx.lineTo(bx + 30, 2); ctx.closePath(); ctx.fill();
+    const pool = ctx.createRadialGradient(bx + 230, -2, 0, bx + 230, -2, 260);
+    pool.addColorStop(0, `rgba(255,232,190,${0.22 * P.num.lights})`); pool.addColorStop(1, 'rgba(255,232,190,0)');
+    ctx.save(); ctx.scale(1, 0.12); ctx.fillStyle = pool; ctx.beginPath(); ctx.arc(bx + 230, -2 / 0.12, 260, 0, 7); ctx.fill(); ctx.restore();
+    ctx.restore();
+  }
+
+  // wheel wells (dark interior seen through arches)
+  ctx.fillStyle = '#050507';
+  for (const wx of [FRONT_X, REAR_X]) { ctx.beginPath(); ctx.arc(wx, WHEEL_Y - 2 + heave * 0.6, 39, Math.PI, 0); ctx.fill(); }
+
+  // wheels follow the road (unsprung); body follows springs
+  drawWheel(FRONT_X, WHEEL_Y + frontRoad * 0.25, wheelAng, blur);
+  drawWheel(REAR_X, WHEEL_Y + rearRoad * 0.25, wheelAng, blur);
+
+  // --- body ---
+  ctx.save();
+  ctx.translate(0, heave);
+  ctx.rotate(pitch * 0.02 + pitch);
+  const body = P.body;
+  const bgd = ctx.createLinearGradient(0, -152, 0, -40);
+  bgd.addColorStop(0, rgb(mix(body, P.hor, 0.55)));
+  bgd.addColorStop(0.18, rgb(mix(body, P.low, 0.35)));
+  bgd.addColorStop(0.42, rgb(shade(body, 0.08)));
+  bgd.addColorStop(0.47, rgb(mix(body, P.hor, 0.35)));   // shoulder crease highlight
+  bgd.addColorStop(0.53, rgb(shade(body, -0.15)));
+  bgd.addColorStop(0.8, rgb(shade(body, -0.38)));
+  bgd.addColorStop(1, rgb(shade(body, -0.7)));
+  ctx.fillStyle = bgd; ctx.fill(bodyPath);
+
+  ctx.save();
+  ctx.clip(bodyPath);
+  // ground bounce / road reflection along lower body
+  const gb = ctx.createLinearGradient(0, -64, 0, -40);
+  gb.addColorStop(0, 'rgba(0,0,0,0)'); gb.addColorStop(1, rgb(mix(P.road, P.glow, 0.2), 0.35));
+  ctx.fillStyle = gb; ctx.fillRect(-220, -64, 440, 30);
+  // passing reflections of trees / poles sliding over paint
+  ctx.globalCompositeOperation = 'multiply';
+  const rf = 0.7, sp = 150, roff = camX * rf / S;
+  for (let i = Math.floor((roff - 260) / sp); i < (roff + 260) / sp; i++) {
+    if (hash(i, 611) > 0.55) continue;
+    const rx = i * sp - roff + (hash(i, 612) - 0.5) * 80;
+    const wdt = 10 + hash(i, 613) * 34;
+    const rg = ctx.createLinearGradient(rx - wdt, 0, rx + wdt, 0);
+    rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.5, `rgba(${170},${170},${185},1)`); rg.addColorStop(1, 'rgba(255,255,255,1)');
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.moveTo(rx - wdt, -150); ctx.lineTo(rx + wdt, -150); ctx.lineTo(rx + wdt - 18, -86); ctx.lineTo(rx - wdt - 18, -86); ctx.closePath(); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // sun-side rim light
+  const rl = ctx.createLinearGradient(120, 0, 212, 0);
+  rl.addColorStop(0, rgb(P.rim, 0)); rl.addColorStop(1, rgb(P.rim, 0.45));
+  ctx.fillStyle = rl; ctx.fillRect(100, -160, 120, 120);
+  ctx.restore();
+
+  // outline + panel lines
+  ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.stroke(bodyPath);
+  ctx.strokeStyle = 'rgba(0,0,0,0.42)'; ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(98, -106); ctx.bezierCurveTo(100, -88, 96, -66, 90, -48);       // front door leading edge
+  ctx.moveTo(-6, -110); ctx.lineTo(-8, -48);                                  // B-pillar seam
+  ctx.moveTo(-94, -112); ctx.bezierCurveTo(-90, -92, -86, -70, -84, -50);     // rear door trailing edge
+  ctx.moveTo(110, -104); ctx.lineTo(190, -93);                                 // hood shut line
+  ctx.moveTo(-132, -101); ctx.lineTo(-180, -98);                               // trunk line
+  ctx.stroke();
+  // character line highlight
+  ctx.strokeStyle = rgb(mix(P.hor, [255, 255, 255], 0.3), 0.55); ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.moveTo(-196, -80); ctx.bezierCurveTo(-100, -84, 80, -86, 204, -78); ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.moveTo(-196, -78.5); ctx.bezierCurveTo(-100, -82.5, 80, -84.5, 204, -76.5); ctx.stroke();
+  // side skirt
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath(); ctx.moveTo(-83, -44); ctx.lineTo(87, -44); ctx.lineTo(85, -50); ctx.lineTo(-81, -50); ctx.closePath(); ctx.fill();
+  // door handles
+  ctx.fillStyle = rgb(shade(body, -0.4));
+  ctx.fillRect(56, -100, 18, 3.2); ctx.fillRect(-48, -101, 18, 3.2);
+  ctx.fillStyle = rgb(P.hor, 0.5); ctx.fillRect(56, -100, 18, 0.9); ctx.fillRect(-48, -101, 18, 0.9);
+
+  // windows – sky reflection + dark cabin + silhouette of driver
+  for (const gp of [glassRearPath, glassPath]) {
+    ctx.save(); ctx.clip(gp);
+    const wg = ctx.createLinearGradient(0, -146, 0, -110);
+    wg.addColorStop(0, rgb(mix(P.glass, P.top, 0.25), 0.95));
+    wg.addColorStop(0.5, rgb(mix(P.mid, [10, 12, 20], 0.45)));
+    wg.addColorStop(1, 'rgba(8,9,14,0.98)');
+    ctx.fillStyle = wg; ctx.fillRect(-100, -150, 200, 45);
+    // driver + headrest silhouette
+    ctx.fillStyle = 'rgba(4,4,8,0.85)';
+    ctx.beginPath(); ctx.ellipse(28, -126, 8.5, 10, 0.1, 0, 7); ctx.fill();
+    ctx.fillRect(18, -118, 22, 12);
+    ctx.beginPath(); ctx.ellipse(-50, -126, 6, 8, 0, 0, 7); ctx.fill();
+    // sliding reflection streak
+    const sx = ((camX * 0.25 / S) % 260) - 130;
+    ctx.globalCompositeOperation = 'lighter';
+    const st = ctx.createLinearGradient(-sx - 30, 0, -sx + 30, 0);
+    st.addColorStop(0, 'rgba(255,255,255,0)'); st.addColorStop(0.5, rgb(P.glass, 0.18)); st.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = st;
+    ctx.beginPath(); ctx.moveTo(-sx - 30, -150); ctx.lineTo(-sx + 10, -150); ctx.lineTo(-sx - 10, -105); ctx.lineTo(-sx - 50, -105); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(10,10,14,0.9)'; ctx.lineWidth = 2.2; ctx.stroke(gp);
+  }
+  // window trim (chrome)
+  ctx.strokeStyle = rgb(mix(P.hor, [200, 205, 215], 0.5), 0.7); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(-90, -113); ctx.bezierCurveTo(-74, -125, -58, -136, -40, -141); ctx.bezierCurveTo(-10, -147, 30, -145, 48, -137); ctx.bezierCurveTo(64, -128, 78, -118, 90, -110); ctx.stroke();
+  // mirror
+  ctx.fillStyle = rgb(shade(body, -0.2));
+  ctx.beginPath(); ctx.moveTo(84, -112); ctx.lineTo(98, -118); ctx.lineTo(104, -112); ctx.lineTo(98, -106); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = rgb(P.hor, 0.35); ctx.fillRect(90, -117, 10, 1.2);
+
+  // headlight
+  ctx.fillStyle = '#16181d';
+  ctx.beginPath(); ctx.moveTo(186, -90); ctx.bezierCurveTo(198, -88, 205, -84, 207, -78); ctx.lineTo(192, -79); ctx.closePath(); ctx.fill();
+  const hl = 0.35 + P.num.lights * 0.65;
+  ctx.fillStyle = `rgba(255,246,225,${hl})`;
+  ctx.beginPath(); ctx.moveTo(190, -87); ctx.bezierCurveTo(198, -85.5, 202, -83, 204, -80); ctx.lineTo(194, -81); ctx.closePath(); ctx.fill();
+  // taillight
+  ctx.fillStyle = '#4a0b0e';
+  ctx.beginPath(); ctx.moveTo(-202, -86); ctx.lineTo(-186, -94); ctx.lineTo(-178, -93); ctx.lineTo(-180, -86); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = `rgba(255,40,40,${0.55 + 0.45 * P.num.lights})`;
+  ctx.fillRect(-198, -90, 15, 2);
+  // grille / intake
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.beginPath(); ctx.moveTo(196, -62); ctx.lineTo(207, -62); ctx.lineTo(205, -52); ctx.lineTo(194, -52); ctx.closePath(); ctx.fill();
+  // exhaust tip
+  ctx.fillStyle = '#9da1a8'; ctx.fillRect(-203, -50, 10, 4.5);
+  ctx.fillStyle = '#111'; ctx.fillRect(-203.5, -49.2, 2, 3);
+
+  // glows (additive)
+  ctx.globalCompositeOperation = 'lighter';
+  if (P.num.lights > 0.02) {
+    const hg = ctx.createRadialGradient(203, -82, 0, 203, -82, 40);
+    hg.addColorStop(0, `rgba(255,240,210,${0.7 * P.num.lights})`); hg.addColorStop(1, 'rgba(255,240,210,0)');
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(203, -82, 40, 0, 7); ctx.fill();
+  }
+  const tg = ctx.createRadialGradient(-192, -89, 0, -192, -89, 34);
+  tg.addColorStop(0, `rgba(255,30,30,${0.25 + 0.5 * P.num.lights})`); tg.addColorStop(1, 'rgba(255,30,30,0)');
+  ctx.fillStyle = tg; ctx.beginPath(); ctx.arc(-192, -89, 34, 0, 7); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();   // body
+  ctx.restore();   // car space
+
+  // exhaust vapour
+  if (dt > 0 && Math.random() < dt * 18) {
+    particles.push({ x: CAR_X - 205 * S, y: CONTACT + (-48 + heave) * S, vx: -SPEED * 0.12 - Math.random() * 20, vy: -8 - Math.random() * 10, life: 0, max: 1.6 + Math.random(), r: 3 * S });
+  }
+}
+
+function drawParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life += dt; p.x += (p.vx - SPEED * 0.55) * dt; p.y += p.vy * dt; p.vy *= 0.98; p.r += dt * 14 * S;
+    if (p.life > p.max) { particles.splice(i, 1); continue; }
+    const a = (1 - p.life / p.max) * 0.12;
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+    g.addColorStop(0, rgb(mix([200, 200, 205], P.glow, 0.3), a)); g.addColorStop(1, rgb(P.glow, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Frame                                                              */
+/* ------------------------------------------------------------------ */
+let last = performance.now();
+function frame(now) {
+  let dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (paused) dt = 0;
+  time += dt;
+  // gentle speed variation – feels like a real driver holding a cruise
+  const cruise = 1 + Math.sin(time * 0.13) * 0.04 + Math.sin(time * 0.041) * 0.03;
+  camX += SPEED * cruise * dt;
+  updatePalette(dt);
+
+  drawSky();
+  drawClouds(dt);
+  drawSun();
+  drawBirds(dt);
+
+  // distant ranges with aerial perspective
+  ridge(0.04, 11, HZ + H * 0.01, H * 0.2, W * 0.55, P.far, 0.55, 5, 0.06);
+  hazeBand(HZ + H * 0.005, H * 0.06, 0.35);
+  ridge(0.085, 23, HZ + H * 0.035, H * 0.15, W * 0.4, P.mid2, 0.5, 5, 0.04);
+  hazeBand(HZ + H * 0.035, H * 0.045, 0.28);
+  drawRays();
+  ridge(0.19, 37, HZ + H * 0.085, H * 0.1, W * 0.32, P.hill, 0.35, 4);
+  // far tree line sitting on the rolling hills
+  treeRow(0.19, 11, HZ + H * 0.07, H * 0.018, H * 0.035, mix(P.hill, P.treeFar, 0.6), 51, 0.9, 0, H * 0.02);
+  hazeBand(HZ + H * 0.09, H * 0.04, 0.18);
+  ridge(0.34, 61, ROAD_T - H * 0.05, H * 0.07, W * 0.5, mix(P.hill, P.ground, 0.55), 0.18, 3);
+  treeRow(0.38, 24, ROAD_T - H * 0.065, H * 0.05, H * 0.1, P.treeFar, 71, 0.75, 0.18, H * 0.012);
+  treeRow(0.62, 58, ROAD_T - H * 0.04, H * 0.12, H * 0.26, P.tree, 83, 0.55, 0.35, H * 0.01);
+  drawPoles();
+  drawRoad();
+  drawGuardrail();
+  drawParticles(dt);
+  drawCar(dt);
+  drawForeground();
+
+  // grade + post
+  ctx.save();
+  ctx.globalCompositeOperation = 'soft-light';
+  ctx.fillStyle = rgb(P.glow, P.num.grade); ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+  ctx.drawImage(vignetteCanvas, 0, 0, W, H);
+  ctx.save();
+  ctx.globalAlpha = 0.045; ctx.globalCompositeOperation = 'overlay';
+  const ox = Math.random() * 256, oy = Math.random() * 256;
+  ctx.translate(-ox, -oy);
+  ctx.fillStyle = ctx.createPattern(grainCanvas, 'repeat');
+  ctx.fillRect(0, 0, W + 256, H + 256);
+  ctx.restore();
+
+  requestAnimationFrame(frame);
+}
+
+addEventListener('resize', resize);
+addEventListener('keydown', e => {
+  if (e.key === '1') setPalette('sunset');
+  else if (e.key === '2') setPalette('dusk');
+  else if (e.key === '3') setPalette('day');
+  else if (e.code === 'Space') { paused = !paused; e.preventDefault(); }
+  else if (e.key === 'h' || e.key === 'H') { const h = document.getElementById('hud'); h.style.opacity = h.style.opacity === '0' ? '1' : '0'; }
+});
+setTimeout(() => { document.getElementById('hud').style.opacity = '0.35'; }, 6000);
+resize();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
