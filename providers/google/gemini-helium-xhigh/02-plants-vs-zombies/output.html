@@ -1,0 +1,2401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Lawn Guardians — Plants vs Zombies</title>
+<style>
+  /*
+   * ARCHITECTURAL PLAN (followed in full below)
+   * 1. Responsive 960x540 logical Canvas 2D arena (5 rows x 9 cols) with DPR scaling
+   *    and accurate pointer mapping across full desktop and narrow compare iframes.
+   * 2. State machine: title -> playing -> paused | stage_clear | victory | gameover,
+   *    plus modal overlays for Leaderboards, Almanac (plant/zombie guide), and Settings.
+   * 3. 6 distinct Plants: Sunflower, Peashooter, Wall-Nut, Snow Pea, Repeater, Cherry Bomb
+   *    + Shovel tool (25% refund) + Keyboard shortcuts (1-6, Q/S, Space/P, F for 2x speed).
+   * 4. 5 distinct Zombies: Walker, Conehead, Buckethead, Sprinter, Brute Boss,
+   *    with visible armor wear, falling hats/cones, chill slow tint, and hit recoil.
+   * 5. 5 lane Lawn Mowers (last-line defense), sky + Sunflower sun economy with arc pickup,
+   *    3-stage Campaign + Endless Survival with wave pacing & Huge Wave warnings.
+   * 6. Procedural Web Audio API SFX + toggleable cheerful garden bassline loop.
+   * 7. Persistent localStorage leaderboards (with sandbox-safe in-memory fallback),
+   *    player name entry, particle FX, floating popups, screen shake, and juice.
+   */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1b3119;
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, -apple-system, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    color: #fffdf5;
+  }
+  #app {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 35%, #2f5b28 0%, #193016 70%, #0f1e0e 100%);
+    overflow: hidden;
+  }
+  #stageWrap {
+    position: relative;
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+    border-radius: 12px;
+    overflow: hidden;
+    background: #4e8c35;
+  }
+  canvas#game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: default;
+  }
+
+  /* ---- Shared Overlay Layer ---- */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(14, 24, 12, 0.44);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 30;
+    transition: opacity 0.22s ease;
+  }
+  .overlay.clear-bg {
+    background: linear-gradient(180deg, rgba(16, 30, 14, 0.55) 0%, rgba(16, 30, 14, 0.18) 55%, rgba(16, 30, 14, 0.62) 100%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .hidden { display: none !important; }
+
+  .card {
+    background: linear-gradient(180deg, #5c3a20 0%, #3d2412 100%);
+    border: 3px solid #c9974c;
+    border-radius: 18px;
+    box-shadow: 0 18px 46px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,228,168,0.35);
+    padding: 20px 24px;
+    max-width: min(620px, 94%);
+    width: 100%;
+    max-height: 92%;
+    overflow-y: auto;
+    text-align: center;
+  }
+  .title-card {
+    background: none;
+    border: none;
+    box-shadow: none;
+    max-width: 720px;
+    padding: 10px 14px;
+  }
+  .logo {
+    font-size: clamp(28px, 6.2vw, 54px);
+    font-weight: 900;
+    letter-spacing: 0.03em;
+    color: #ffe97a;
+    text-shadow:
+      0 4px 0 #4d6b18,
+      0 7px 0 #26360c,
+      0 12px 28px rgba(0,0,0,0.65);
+    line-height: 1.02;
+    margin-bottom: 6px;
+  }
+  .subtitle {
+    display: inline-block;
+    background: rgba(24, 42, 16, 0.72);
+    border: 1px solid rgba(255, 228, 128, 0.45);
+    color: #e6f7c8;
+    font-size: clamp(11px, 1.8vw, 14px);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    padding: 5px 14px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+  }
+
+  .name-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(28, 16, 8, 0.78);
+    border: 2px solid #a87b3d;
+    border-radius: 999px;
+    padding: 5px 12px 5px 14px;
+    margin-bottom: 18px;
+    font-size: 13px;
+    color: #f3dfb8;
+  }
+  .name-row input {
+    background: rgba(255, 248, 224, 0.12);
+    border: 1px solid rgba(255, 214, 130, 0.35);
+    border-radius: 999px;
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    padding: 4px 10px;
+    width: 140px;
+    outline: none;
+  }
+  .name-row input:focus { border-color: #ffd866; }
+
+  .mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+    max-width: 520px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .btn {
+    appearance: none;
+    border: 2px solid #e7b85e;
+    background: linear-gradient(180deg, #74b838 0%, #447e1d 100%);
+    color: #fffef5;
+    font: inherit;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    padding: 10px 18px;
+    border-radius: 12px;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #26480f, 0 8px 16px rgba(0,0,0,0.35);
+    transition: transform 0.1s ease, filter 0.15s ease;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  }
+  .btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #26480f; }
+
+  .btn.amber {
+    background: linear-gradient(180deg, #f2b43b 0%, #c87b16 100%);
+    box-shadow: 0 4px 0 #6e4107, 0 8px 16px rgba(0,0,0,0.35);
+    border-color: #ffe39a;
+  }
+  .btn.slate {
+    background: linear-gradient(180deg, #6b5239 0%, #463322 100%);
+    box-shadow: 0 4px 0 #251a10, 0 6px 12px rgba(0,0,0,0.3);
+    border-color: #b78d56;
+  }
+  .btn.danger {
+    background: linear-gradient(180deg, #d94d42 0%, #9b2620 100%);
+    box-shadow: 0 4px 0 #55120e, 0 6px 12px rgba(0,0,0,0.35);
+    border-color: #f9a59e;
+  }
+  .btn.sm { padding: 6px 12px; font-size: 12px; border-radius: 9px; }
+
+  .mode-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 14px 16px;
+  }
+  .mode-btn small {
+    font-weight: 500;
+    font-size: 11px;
+    opacity: 0.9;
+    letter-spacing: 0.01em;
+  }
+  .menu-links {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  /* ---- Top Gameplay HUD ---- */
+  #hud {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 14.5%;
+    min-height: 58px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px;
+    gap: 8px;
+    pointer-events: none;
+    z-index: 15;
+  }
+  .seed-bank {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: linear-gradient(180deg, #6e4526 0%, #482b15 100%);
+    border: 2px solid #c2914b;
+    border-radius: 12px;
+    padding: 4px 7px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,230,175,0.28);
+    pointer-events: auto;
+    max-width: 72%;
+  }
+  .sun-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 52px;
+    background: linear-gradient(180deg, #f3e4b2 0%, #d4ba73 100%);
+    border: 2px solid #7f5722;
+    border-radius: 8px;
+    padding: 2px 6px;
+    color: #3d240b;
+    font-weight: 900;
+    font-size: clamp(12px, 1.8vw, 16px);
+    line-height: 1.05;
+    transition: transform 0.14s ease;
+  }
+  .sun-box.pop { transform: scale(1.16); }
+  .sun-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff8be 0%, #ffd53d 58%, #e5930e 100%);
+    box-shadow: 0 0 8px rgba(255, 212, 58, 0.85);
+    margin-bottom: 1px;
+  }
+  .cards {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .seed-card {
+    position: relative;
+    width: clamp(42px, 5.4vw, 56px);
+    height: clamp(48px, 6.2vw, 60px);
+    border-radius: 7px;
+    border: 2px solid #4d351b;
+    background: linear-gradient(180deg, #d8f2bc 0%, #99c770 100%);
+    cursor: pointer;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 2px 1px;
+    transition: transform 0.1s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  }
+  .seed-card:hover:not(.disabled) { transform: translateY(-2px); }
+  .seed-card.selected {
+    border-color: #ffe85e;
+    box-shadow: 0 0 0 2px #ff9d00, 0 0 12px rgba(255, 232, 94, 0.85);
+    transform: translateY(-3px);
+  }
+  .seed-card.disabled { filter: grayscale(0.55) brightness(0.68); cursor: not-allowed; }
+  .seed-card canvas { width: 100%; height: 68%; display: block; pointer-events: none; }
+  .seed-cost {
+    font-size: clamp(9px, 1.15vw, 11px);
+    font-weight: 900;
+    color: #2b1d0d;
+    background: rgba(255, 248, 224, 0.86);
+    border-radius: 4px;
+    padding: 0 4px;
+    line-height: 1.25;
+  }
+  .seed-key {
+    position: absolute;
+    top: 1px;
+    left: 2px;
+    font-size: 8px;
+    font-weight: 900;
+    color: rgba(34, 48, 16, 0.72);
+  }
+  .seed-cd {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    background: rgba(15, 20, 12, 0.62);
+    pointer-events: none;
+  }
+
+  .shovel-btn {
+    width: clamp(38px, 4.5vw, 46px);
+    height: clamp(44px, 5.4vw, 52px);
+    border-radius: 8px;
+    border: 2px solid #b58c52;
+    background: linear-gradient(180deg, #543721 0%, #342112 100%);
+    color: #ffefc6;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    line-height: 1;
+    pointer-events: auto;
+  }
+  .shovel-btn small { font-size: 8px; font-weight: 800; letter-spacing: 0.04em; margin-top: 2px; }
+  .shovel-btn.selected {
+    border-color: #ff7e5f;
+    background: linear-gradient(180deg, #9d3a2c 0%, #682117 100%);
+    box-shadow: 0 0 12px rgba(255, 110, 80, 0.7);
+  }
+
+  .right-hud {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    pointer-events: auto;
+  }
+  .hud-btns {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .icon-btn {
+    appearance: none;
+    border: 2px solid #b78d56;
+    background: linear-gradient(180deg, #5c3c22 0%, #3b2413 100%);
+    color: #fff2cc;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .icon-btn.active {
+    background: linear-gradient(180deg, #e7a936 0%, #b56d12 100%);
+    border-color: #ffe39a;
+  }
+  .progress-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(34, 20, 10, 0.8);
+    border: 2px solid #a87b3d;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #ffe7a3;
+  }
+  .progress-bar {
+    position: relative;
+    width: clamp(72px, 12vw, 130px);
+    height: 8px;
+    border-radius: 999px;
+    background: #1d140c;
+    overflow: visible;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #6dc936, #d4ea48);
+    width: 0%;
+    transition: width 0.25s ease;
+  }
+  .progress-head {
+    position: absolute;
+    top: -4px;
+    width: 12px;
+    height: 15px;
+    margin-left: -6px;
+    border-radius: 50% 50% 40% 40%;
+    background: #89a87d;
+    border: 1px solid #2b3827;
+    left: 0%;
+  }
+
+  /* ---- Wave Banner ---- */
+  #banner {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    transform: translate(-50%, -50%) scale(0.9);
+    font-size: clamp(22px, 5vw, 44px);
+    font-weight: 900;
+    color: #ff473a;
+    text-shadow: 0 3px 0 #3a0806, 0 8px 24px rgba(0,0,0,0.65);
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    z-index: 22;
+    opacity: 0;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    text-align: center;
+    white-space: nowrap;
+  }
+  #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #banner.green { color: #b8ff6b; text-shadow: 0 3px 0 #26480f, 0 8px 24px rgba(0,0,0,0.65); }
+
+  /* ---- Tables & Lists (Leaderboards, Almanac, Settings) ---- */
+  .tabs {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin: 10px 0 14px;
+  }
+  table.lb {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    background: rgba(20, 12, 6, 0.45);
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 14px;
+  }
+  table.lb th, table.lb td {
+    padding: 7px 8px;
+    border-bottom: 1px solid rgba(255, 224, 152, 0.14);
+    text-align: left;
+  }
+  table.lb th {
+    color: #ffdc82;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    background: rgba(0, 0, 0, 0.25);
+  }
+  table.lb tr.me { background: rgba(130, 210, 65, 0.22); font-weight: 800; }
+  table.lb td.num, table.lb th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .almanac-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+    text-align: left;
+  }
+  .almanac-item {
+    background: rgba(20, 12, 6, 0.45);
+    border: 1px solid rgba(255, 214, 130, 0.28);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .almanac-item h4 { color: #ffe484; font-size: 13px; margin-bottom: 2px; }
+  .almanac-item p { color: #e9dec4; font-size: 11px; line-height: 1.32; }
+  .almanac-item .tag { color: #b5e67a; font-weight: 700; font-size: 10px; margin-top: 3px; display: block; }
+
+  .stat-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin: 12px 0 16px;
+  }
+  .stat-box {
+    background: rgba(20, 12, 6, 0.48);
+    border: 1px solid rgba(255, 214, 130, 0.26);
+    border-radius: 10px;
+    padding: 8px;
+  }
+  .stat-box b { display: block; font-size: 20px; color: #ffe785; font-variant-numeric: tabular-nums; }
+  .stat-box span { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #e0cfa8; }
+
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    background: rgba(20, 12, 6, 0.42);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+
+  h2.panel-title {
+    font-size: 24px;
+    color: #ffe882;
+    text-shadow: 0 2px 0 #3a200d;
+    margin-bottom: 6px;
+  }
+  .panel-sub {
+    color: #f0dfbd;
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stageWrap">
+    <canvas id="game" width="960" height="540"></canvas>
+
+    <!-- In-Game Top HUD -->
+    <div id="hud" class="hidden">
+      <div class="seed-bank">
+        <div class="sun-box" id="sunBox">
+          <div class="sun-dot"></div>
+          <span id="sunText">150</span>
+        </div>
+        <div class="cards" id="seedCards"></div>
+        <button type="button" class="shovel-btn" id="shovelBtn" title="Shovel (Q or S) — dig up plant for 25% refund">
+          ⛏
+          <small>DIG</small>
+        </button>
+      </div>
+
+      <div class="right-hud">
+        <div class="hud-btns">
+          <button type="button" class="icon-btn" id="speedBtn" title="Toggle 2x speed (F)">1×</button>
+          <button type="button" class="icon-btn" id="muteBtn" title="Toggle Audio">🔊</button>
+          <button type="button" class="icon-btn" id="pauseBtn" title="Pause (Space / P)">⏸</button>
+          <button type="button" class="icon-btn" id="menuBtn" title="Main Menu">Menu</button>
+        </div>
+        <div class="progress-wrap">
+          <span id="stageLabel">Stage 1</span>
+          <div class="progress-bar">
+            <div class="progress-fill" id="progFill"></div>
+            <div class="progress-head" id="progHead"></div>
+          </div>
+          <span id="scoreLabel">0 pts</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="banner"></div>
+
+    <!-- Title Screen Overlay (over live animated sunny lawn!) -->
+    <div id="titleOverlay" class="overlay clear-bg">
+      <div class="title-card">
+        <div class="logo">LAWN GUARDIANS</div>
+        <div class="subtitle">Sunlit Garden Defense · Single-File Edition</div>
+
+        <div class="name-row">
+          <label for="playerName">Gardener:</label>
+          <input id="playerName" type="text" maxlength="16" value="Player" placeholder="Your name" />
+        </div>
+
+        <div class="mode-grid">
+          <button type="button" class="btn mode-btn" id="startCampaignBtn">
+            <span>Campaign</span>
+            <small>3 Stages · Morning to Sunset</small>
+          </button>
+          <button type="button" class="btn amber mode-btn" id="startEndlessBtn">
+            <span>Endless Survival</span>
+            <small>Infinite Waves · Chase High Score</small>
+          </button>
+        </div>
+
+        <div class="menu-links">
+          <button type="button" class="btn slate sm" id="openLbBtn">🏆 Leaderboards</button>
+          <button type="button" class="btn slate sm" id="openAlmanacBtn">📖 Almanac</button>
+          <button type="button" class="btn slate sm" id="openSettingsBtn">⚙ Settings</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pauseOverlay" class="overlay hidden">
+      <div class="card" style="max-width:360px;">
+        <h2 class="panel-title">Paused</h2>
+        <p class="panel-sub">Take a breather — the zombies will wait politely.</p>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <button type="button" class="btn" id="resumeBtn">Resume Game</button>
+          <button type="button" class="btn amber" id="restartPauseBtn">Restart Run</button>
+          <button type="button" class="btn slate" id="quitPauseBtn">Main Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- End / Stage Complete Overlay -->
+    <div id="resultOverlay" class="overlay hidden">
+      <div class="card" style="max-width:460px;">
+        <h2 class="panel-title" id="resultTitle">Stage Complete!</h2>
+        <p class="panel-sub" id="resultSub">Your garden survived the rush.</p>
+        <div class="stat-row">
+          <div class="stat-box"><b id="resScore">0</b><span>Score</span></div>
+          <div class="stat-box"><b id="resKills">0</b><span>Defeated</span></div>
+          <div class="stat-box"><b id="resWave">1</b><span>Wave</span></div>
+        </div>
+        <div id="resultBadge" style="font-size:12px; color:#b8ff73; font-weight:800; margin-bottom:12px;"></div>
+        <div style="display:flex; justify-content:center; flex-wrap:wrap; gap:10px;">
+          <button type="button" class="btn" id="resPrimaryBtn">Next Stage</button>
+          <button type="button" class="btn amber" id="resLbBtn">Leaderboards</button>
+          <button type="button" class="btn slate" id="resMenuBtn">Main Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Leaderboards Modal -->
+    <div id="lbOverlay" class="overlay hidden">
+      <div class="card">
+        <h2 class="panel-title">🏆 Leaderboards</h2>
+        <div class="tabs">
+          <button type="button" class="btn sm amber" id="lbTabEndless">Endless Survival</button>
+          <button type="button" class="btn sm slate" id="lbTabCampaign">Campaign</button>
+        </div>
+        <table class="lb">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Gardener</th>
+              <th class="num">Score</th>
+              <th class="num">Wave/Stage</th>
+              <th class="num">KO</th>
+              <th class="num">Date</th>
+            </tr>
+          </thead>
+          <tbody id="lbBody"></tbody>
+        </table>
+        <div style="display:flex; justify-content:center; gap:10px;">
+          <button type="button" class="btn slate sm" id="lbResetBtn">Clear Saved Scores</button>
+          <button type="button" class="btn sm" id="lbCloseBtn">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Almanac Modal -->
+    <div id="almanacOverlay" class="overlay hidden">
+      <div class="card">
+        <h2 class="panel-title">📖 Garden Almanac</h2>
+        <div class="tabs">
+          <button type="button" class="btn sm amber" id="almTabPlants">Plants (6)</button>
+          <button type="button" class="btn sm slate" id="almTabZombies">Zombies (5)</button>
+        </div>
+        <div class="almanac-grid" id="almanacGrid"></div>
+        <button type="button" class="btn sm" id="almCloseBtn">Back</button>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsOverlay" class="overlay hidden">
+      <div class="card" style="max-width:400px;">
+        <h2 class="panel-title">⚙ Settings</h2>
+        <div class="settings-row">
+          <span>Sound Effects (SFX)</span>
+          <button type="button" class="btn sm" id="setSfxBtn">ON</button>
+        </div>
+        <div class="settings-row">
+          <span>Garden Music Loop</span>
+          <button type="button" class="btn sm" id="setMusicBtn">ON</button>
+        </div>
+        <div class="settings-row">
+          <span>Auto-collect Sun on Hover</span>
+          <button type="button" class="btn sm" id="setHoverSunBtn">ON</button>
+        </div>
+        <div class="settings-row" style="font-size:11px; color:#e0cfa8; justify-content:center;">
+          Shortcuts: 1–6 plants · Q/S shovel · Space/P pause · F 2× speed
+        </div>
+        <button type="button" class="btn sm" id="setCloseBtn" style="margin-top:8px;">Done</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------------------------------------------------------------------------
+  // Constants & Logical Design Space (960 x 540)
+  // ---------------------------------------------------------------------------
+  const W = 960;
+  const H = 540;
+  const ROWS = 5;
+  const COLS = 9;
+  const GRID_X = 166;
+  const GRID_Y = 98;
+  const CELL_W = 78;
+  const CELL_H = 82;
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  // Safe localStorage helper (works inside sandboxed file:// iframes)
+  const memoryStore = {};
+  function readStore(key, fallback) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : fallback;
+    }
+  }
+  function writeStore(key, value) {
+    memoryStore[key] = value;
+    try { window.localStorage.setItem(key, JSON.stringify(value)); } catch {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // Plant & Zombie Definitions
+  // ---------------------------------------------------------------------------
+  const PLANTS = {
+    sunflower: {
+      id: 'sunflower', name: 'Sunflower', cost: 50, hp: 100, cooldown: 5.5,
+      hotkey: '1', desc: 'Produces +25 extra Sun every 7.5s.', tag: 'Economy · Low HP',
+      interval: 7.5,
+    },
+    peashooter: {
+      id: 'peashooter', name: 'Peashooter', cost: 100, hp: 110, cooldown: 5.0,
+      hotkey: '2', desc: 'Fires crisp peas down its lane.', tag: '20 dmg / 1.45s',
+      interval: 1.45, dmg: 20,
+    },
+    wallnut: {
+      id: 'wallnut', name: 'Wall-Nut', cost: 50, hp: 560, cooldown: 14.0,
+      hotkey: '3', desc: 'Sturdy nut wall that stalls entire waves.', tag: '560 HP · Tank',
+    },
+    snowpea: {
+      id: 'snowpea', name: 'Snow Pea', cost: 175, hp: 110, cooldown: 6.5,
+      hotkey: '4', desc: 'Frost peas damage and chill zombies by 50%.', tag: '22 dmg + Slow',
+      interval: 1.5, dmg: 22, chill: 4.5,
+    },
+    repeater: {
+      id: 'repeater', name: 'Repeater', cost: 200, hp: 120, cooldown: 7.5,
+      hotkey: '5', desc: 'Fires a double volley of high-speed peas.', tag: '2×20 dmg / 1.48s',
+      interval: 1.48, dmg: 20, burst: 2,
+    },
+    cherry: {
+      id: 'cherry', name: 'Cherry Bomb', cost: 150, hp: 999, cooldown: 20.0,
+      hotkey: '6', desc: 'Detonates a fiery 3×3 area for massive damage.', tag: 'Instant AoE · 600 dmg',
+      fuse: 1.1,
+    },
+  };
+  const PLANT_ORDER = ['sunflower', 'peashooter', 'wallnut', 'snowpea', 'repeater', 'cherry'];
+
+  const ZOMBIES = {
+    walker: {
+      id: 'walker', name: 'Walker', hp: 115, armor: 0, speed: 18, dps: 22, score: 100,
+      desc: 'Classic suited lawn trespasser.', tag: '115 HP · Normal',
+    },
+    cone: {
+      id: 'cone', name: 'Conehead', hp: 115, armor: 165, speed: 17.5, dps: 22, score: 175,
+      desc: 'Road cone absorbs heavy pea fire.', tag: '280 HP · Armored',
+    },
+    bucket: {
+      id: 'bucket', name: 'Buckethead', hp: 115, armor: 330, speed: 16.5, dps: 24, score: 260,
+      desc: 'Steel bucket makes him nearly indestructible.', tag: '445 HP · Heavy',
+    },
+    sprinter: {
+      id: 'sprinter', name: 'Sprinter', hp: 160, armor: 0, speed: 35, dps: 26, score: 220,
+      desc: 'Fast runner in a headband — chill him early!', tag: '160 HP · Very Fast',
+    },
+    brute: {
+      id: 'brute', name: 'Brute Boss', hp: 780, armor: 0, speed: 12.5, dps: 56, score: 650,
+      desc: 'Towering powerhouse that crushes weak defenses.', tag: '780 HP · Mini-Boss',
+    },
+  };
+
+  // Campaign stage themes & waves
+  const STAGES = [
+    {
+      name: 'Stage 1: Morning Lawn',
+      skyTop: '#6ec6f5', skyBot: '#d9f4ff', grassA: '#6ab838', grassB: '#5ba52e',
+      tint: 'rgba(255, 250, 210, 0.04)',
+      waves: [
+        { delay: 9, spawns: [['walker', 1]] },
+        { delay: 11, spawns: [['walker', 2]] },
+        { delay: 12, spawns: [['walker', 2], ['cone', 1]] },
+        { delay: 13, huge: true, spawns: [['walker', 4], ['cone', 2]] },
+        { delay: 12, spawns: [['walker', 2], ['cone', 2], ['sprinter', 1]] },
+        { delay: 13, huge: true, spawns: [['walker', 4], ['cone', 3], ['bucket', 1]] },
+      ],
+    },
+    {
+      name: 'Stage 2: Midday Rush',
+      skyTop: '#4aa5e6', skyBot: '#bce8ff', grassA: '#5ea930', grassB: '#509626',
+      tint: 'rgba(255, 240, 180, 0.06)',
+      waves: [
+        { delay: 8, spawns: [['walker', 2]] },
+        { delay: 11, spawns: [['cone', 2], ['walker', 1]] },
+        { delay: 12, spawns: [['sprinter', 2], ['walker', 2]] },
+        { delay: 13, huge: true, spawns: [['bucket', 2], ['cone', 2], ['walker', 4]] },
+        { delay: 12, spawns: [['sprinter', 2], ['bucket', 1], ['cone', 2]] },
+        { delay: 13, spawns: [['brute', 1], ['walker', 3], ['cone', 2]] },
+        { delay: 14, huge: true, spawns: [['brute', 1], ['bucket', 2], ['sprinter', 3], ['cone', 3]] },
+      ],
+    },
+    {
+      name: 'Stage 3: Sunset Siege',
+      skyTop: '#7a5a9e', skyBot: '#ffae6e', grassA: '#538f2c', grassB: '#447922',
+      tint: 'rgba(255, 132, 68, 0.14)',
+      waves: [
+        { delay: 7, spawns: [['walker', 2], ['cone', 1]] },
+        { delay: 10, spawns: [['sprinter', 2], ['cone', 2]] },
+        { delay: 11, spawns: [['bucket', 2], ['walker', 3]] },
+        { delay: 12, huge: true, spawns: [['brute', 1], ['bucket', 2], ['sprinter', 2], ['cone', 3]] },
+        { delay: 11, spawns: [['sprinter', 3], ['bucket', 2]] },
+        { delay: 12, spawns: [['brute', 2], ['cone', 3]] },
+        { delay: 14, huge: true, spawns: [['brute', 2], ['bucket', 3], ['sprinter', 4], ['cone', 4]] },
+      ],
+    },
+  ];
+
+  // Starter leaderboard rivals (clearly labeled; overwritten/beaten by real runs)
+  const DEFAULT_LB = {
+    endless: [
+      { name: 'SunflowerSam', score: 6200, progress: 'Wave 9', kills: 42, date: 'Default', seed: true },
+      { name: 'CrazyDave', score: 4550, progress: 'Wave 7', kills: 31, date: 'Default', seed: true },
+      { name: 'PeaPro', score: 2900, progress: 'Wave 5', kills: 20, date: 'Default', seed: true },
+    ],
+    campaign: [
+      { name: 'GardenKing', score: 9450, progress: 'Cleared', kills: 68, date: 'Default', seed: true },
+      { name: 'SproutMia', score: 5800, progress: 'Stage 3', kills: 44, date: 'Default', seed: true },
+      { name: 'LawnNewbie', score: 2400, progress: 'Stage 1', kills: 18, date: 'Default', seed: true },
+    ],
+  };
+
+  // ---------------------------------------------------------------------------
+  // Settings & Persistence
+  // ---------------------------------------------------------------------------
+  const settings = readStore('lg_settings', { sfx: true, music: true, hoverSun: true });
+  let leaderboards = readStore('lg_leaderboards', structuredClone(DEFAULT_LB));
+  const savedName = readStore('lg_player_name', 'Player');
+  document.getElementById('playerName').value = savedName || 'Player';
+
+  function saveLeaderboards() { writeStore('lg_leaderboards', leaderboards); }
+  function saveSettings() { writeStore('lg_settings', settings); }
+
+  function recordScore(mode, score, progressLabel, kills) {
+    const rawName = (document.getElementById('playerName').value || 'Player').trim().slice(0, 16);
+    const name = rawName || 'Player';
+    writeStore('lg_player_name', name);
+    const key = mode === 'endless' ? 'endless' : 'campaign';
+    const d = new Date();
+    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const entry = { name, score: Math.round(score), progress: progressLabel, kills, date: dateStr, me: true };
+    const list = (leaderboards[key] || []).map((e) => ({ ...e, me: false }));
+    list.push(entry);
+    list.sort((a, b) => b.score - a.score || b.kills - a.kills);
+    leaderboards[key] = list.slice(0, 10);
+    saveLeaderboards();
+    return leaderboards[key].findIndex((e) => e === entry) + 1;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Procedural Web Audio API SFX & Playful Bassline Loop
+  // ---------------------------------------------------------------------------
+  let audioCtx = null;
+  let musicTimer = null;
+  let musicStep = 0;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function tone(freq, dur, type = 'sine', vol = 0.09, slideTo = null, delay = 0) {
+    if (!settings.sfx || !audioCtx) return;
+    const now = audioCtx.currentTime + delay;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, now);
+    if (slideTo !== null) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + dur);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(g);
+    g.connect(audioCtx.destination);
+    o.start(now);
+    o.stop(now + dur + 0.02);
+  }
+
+  function noiseBurst(dur, freq, vol = 0.14) {
+    if (!settings.sfx || !audioCtx) return;
+    const size = Math.floor(audioCtx.sampleRate * dur);
+    const buf = audioCtx.createBuffer(1, size, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < size; i++) d[i] = Math.random() * 2 - 1;
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    const f = audioCtx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = freq;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    src.connect(f); f.connect(g); g.connect(audioCtx.destination);
+    src.start();
+  }
+
+  const SFX = {
+    plant: () => { tone(240, 0.09, 'triangle', 0.13, 120); noiseBurst(0.06, 700, 0.08); },
+    sun: () => { tone(660, 0.11, 'sine', 0.10, 990); tone(990, 0.14, 'triangle', 0.07, 1320, 0.05); },
+    pea: () => { tone(440, 0.05, 'triangle', 0.05, 190); },
+    hitFlesh: () => { tone(160, 0.05, 'sine', 0.07, 75); },
+    hitMetal: () => { tone(980, 0.06, 'square', 0.04, 620); tone(1420, 0.05, 'triangle', 0.03, 980); },
+    chill: () => { tone(1280, 0.09, 'sine', 0.05, 860); },
+    boom: () => { noiseBurst(0.45, 520, 0.25); tone(120, 0.42, 'sawtooth', 0.18, 28); },
+    mower: () => { noiseBurst(0.32, 950, 0.15); tone(95, 0.3, 'sawtooth', 0.11, 210); },
+    chomp: () => { noiseBurst(0.05, 420, 0.05); tone(140, 0.06, 'triangle', 0.05, 85); },
+    dig: () => { tone(310, 0.08, 'triangle', 0.09, 140); noiseBurst(0.08, 600, 0.08); },
+    wave: () => { tone(220, 0.32, 'sawtooth', 0.07, 293); tone(293, 0.48, 'sawtooth', 0.08, 220, 0.18); },
+    win: () => {
+      [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.22, 'triangle', 0.10, f, i * 0.11));
+    },
+    lose: () => {
+      [330, 293, 246, 174].forEach((f, i) => tone(f, 0.32, 'sawtooth', 0.09, f * 0.9, i * 0.18));
+    },
+  };
+
+  function startMusicLoop() {
+    if (musicTimer) return;
+    const bassNotes = [130.8, 0, 164.8, 196.0, 174.6, 0, 196.0, 146.8];
+    const pluckNotes = [523.2, 659.2, 587.3, 659.2, 783.9, 659.2, 587.3, 523.2];
+    musicTimer = setInterval(() => {
+      if (state !== 'playing' || !settings.music || !audioCtx || audioCtx.state !== 'running') return;
+      const b = bassNotes[musicStep % bassNotes.length];
+      const p = pluckNotes[musicStep % pluckNotes.length];
+      const now = audioCtx.currentTime;
+      if (b > 0) {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'triangle';
+        o.frequency.value = b;
+        g.gain.setValueAtTime(0.032, now);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(now); o.stop(now + 0.24);
+      }
+      if (musicStep % 2 === 0 && Math.random() < 0.72) {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'sine';
+        o.frequency.value = p * (musicStep % 16 >= 8 ? 0.89 : 1);
+        g.gain.setValueAtTime(0.016, now);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + 0.16);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(now); o.stop(now + 0.18);
+      }
+      musicStep++;
+    }, 290);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Game State
+  // ---------------------------------------------------------------------------
+  let state = 'title'; // title | playing | paused | stage_clear | victory | gameover
+  let mode = 'campaign'; // campaign | endless
+  let stageIndex = 0;
+  let speedMult = 1;
+  let sun = 150;
+  let score = 0;
+  let kills = 0;
+  let waveNum = 0;
+  let totalWaves = 6;
+  let waveTimer = 0;
+  let nextWaveAt = 9;
+  let skySunTimer = 6.5;
+  let elapsed = 0;
+  let shakeTime = 0;
+  let shakeAmp = 0;
+  let bannerTimeout = null;
+  let comboCount = 0;
+  let comboTimer = 0;
+
+  let selectedPlant = null;
+  let shovelActive = false;
+  let hoverCell = null;
+  let mouseX = -999;
+  let mouseY = -999;
+
+  const cooldowns = {};
+  let plants = [];
+  let zombies = [];
+  let projectiles = [];
+  let suns = [];
+  let mowers = [];
+  let particles = [];
+  let popups = [];
+  let pendingSpawns = []; // staggered within current wave
+  let titleZombies = []; // ambient background actors for lively title screen
+
+  function initTitleDecor() {
+    titleZombies = [
+      { type: 'walker', x: 760, row: 1, phase: 0.4, speed: 12 },
+      { type: 'cone', x: 830, row: 2, phase: 1.9, speed: 10 },
+      { type: 'bucket', x: 880, row: 3, phase: 3.1, speed: 9 },
+      { type: 'sprinter', x: 790, row: 4, phase: 4.5, speed: 18 },
+    ];
+  }
+
+  function cellCenter(row, col) {
+    return {
+      x: GRID_X + col * CELL_W + CELL_W * 0.5,
+      y: GRID_Y + row * CELL_H + CELL_H * 0.5,
+    };
+  }
+
+  function resetBoard(keepScore = false) {
+    plants = [];
+    zombies = [];
+    projectiles = [];
+    suns = [];
+    particles = [];
+    popups = [];
+    pendingSpawns = [];
+    mowers = Array.from({ length: ROWS }, (_, r) => ({
+      row: r, x: GRID_X - 36, active: false, used: false, speed: 0,
+    }));
+    PLANT_ORDER.forEach((id) => { cooldowns[id] = 0; });
+    selectedPlant = null;
+    shovelActive = false;
+    sun = mode === 'endless' ? 200 : 150 + stageIndex * 25;
+    if (!keepScore) {
+      score = 0;
+      kills = 0;
+    }
+    waveNum = 0;
+    waveTimer = 0;
+    nextWaveAt = mode === 'endless' ? 8 : STAGES[stageIndex].waves[0].delay;
+    totalWaves = mode === 'endless' ? 0 : STAGES[stageIndex].waves.length;
+    skySunTimer = 5.0;
+    comboCount = 0;
+    comboTimer = 0;
+    updateHud();
+    updateShovelUI();
+  }
+
+  function showBanner(text, isGreen = false, duration = 2200) {
+    const el = document.getElementById('banner');
+    el.textContent = text;
+    el.classList.toggle('green', isGreen);
+    el.classList.add('show');
+    if (bannerTimeout) clearTimeout(bannerTimeout);
+    bannerTimeout = setTimeout(() => el.classList.remove('show'), duration);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Build Seed Cards & Mini Canvas Icons
+  // ---------------------------------------------------------------------------
+  const seedCardsEl = document.getElementById('seedCards');
+  const cardEls = {};
+
+  function drawPlantIcon(g, id, cx, cy, scale, t = 0) {
+    g.save();
+    g.translate(cx, cy);
+    g.scale(scale, scale);
+    const bob = Math.sin(t * 3.2) * 1.4;
+
+    if (id === 'sunflower') {
+      // Stem & leaves
+      g.fillStyle = '#3b8c25';
+      g.beginPath(); g.ellipse(-10, 14, 9, 5, -0.4, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(10, 14, 9, 5, 0.4, 0, Math.PI * 2); g.fill();
+      g.fillRect(-3.5, 0, 7, 17);
+      // Petals
+      g.translate(0, -6 + bob);
+      g.fillStyle = '#ffd93d';
+      g.strokeStyle = '#c88010';
+      g.lineWidth = 1.4;
+      for (let i = 0; i < 12; i++) {
+        g.save();
+        g.rotate((i / 12) * Math.PI * 2 + t * 0.25);
+        g.beginPath();
+        g.ellipse(0, -13, 4.4, 7.6, 0, 0, Math.PI * 2);
+        g.fill(); g.stroke();
+        g.restore();
+      }
+      // Smiling brown face
+      g.fillStyle = '#6f3e1c';
+      g.beginPath(); g.arc(0, 0, 10.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#24140a';
+      g.beginPath(); g.arc(-3.5, -2, 1.8, 0, Math.PI * 2); g.arc(3.5, -2, 1.8, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#24140a'; g.lineWidth = 1.6;
+      g.beginPath(); g.arc(0, 1, 5, 0.2, Math.PI - 0.2); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.45)';
+      g.beginPath(); g.arc(-4.2, -3, 0.8, 0, Math.PI * 2); g.arc(2.8, -3, 0.8, 0, Math.PI * 2); g.fill();
+    } else if (id === 'peashooter' || id === 'snowpea' || id === 'repeater') {
+      const icy = id === 'snowpea';
+      const rep = id === 'repeater';
+      const mainCol = icy ? '#56c7ff' : (rep ? '#4da824' : '#65c432');
+      const darkCol = icy ? '#1c7ea8' : (rep ? '#2c6914' : '#337518');
+
+      // Base leaves
+      g.fillStyle = '#367d20';
+      g.beginPath(); g.ellipse(-10, 14, 10, 5, -0.35, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(9, 14, 10, 5, 0.35, 0, Math.PI * 2); g.fill();
+      g.fillRect(-3.5, 0, 7, 16);
+
+      g.translate(0, -6 + bob);
+      // Leaf crest (back)
+      g.fillStyle = icy ? '#a6ecff' : darkCol;
+      g.beginPath();
+      g.moveTo(-10, -4);
+      g.quadraticCurveTo(-20, -14, -14, -2);
+      g.lineTo(-18, 4);
+      g.closePath();
+      g.fill();
+      if (rep) {
+        g.beginPath();
+        g.moveTo(-8, -10); g.lineTo(-18, -18); g.lineTo(-6, -15); g.closePath(); g.fill();
+      }
+
+      // Snout barrel
+      g.fillStyle = mainCol;
+      g.strokeStyle = darkCol;
+      g.lineWidth = 1.6;
+      g.beginPath(); g.roundRect(2, -7, 16, 12, 4); g.fill(); g.stroke();
+      g.fillStyle = darkCol;
+      g.beginPath(); g.ellipse(17, -1, 3.8, 5.8, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#0d1f0a';
+      g.beginPath(); g.ellipse(17.5, -1, 2.2, 3.8, 0, 0, Math.PI * 2); g.fill();
+
+      // Round head
+      const hg = g.createRadialGradient(-4, -8, 2, 0, -2, 14);
+      hg.addColorStop(0, icy ? '#cbf5ff' : '#a8f06a');
+      hg.addColorStop(1, mainCol);
+      g.fillStyle = hg;
+      g.beginPath(); g.arc(0, -2, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+
+      // Eye + angry brow for repeater
+      g.fillStyle = '#182410';
+      g.beginPath(); g.ellipse(4, -5, 2.4, 3.2, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff';
+      g.beginPath(); g.arc(4.8, -6.2, 1.0, 0, Math.PI * 2); g.fill();
+      if (rep) {
+        g.strokeStyle = '#1e420c'; g.lineWidth = 2.2;
+        g.beginPath(); g.moveTo(0, -10); g.lineTo(8, -7); g.stroke();
+      }
+      if (icy) {
+        // Frost crystals on crown
+        g.fillStyle = '#dff8ff';
+        g.beginPath(); g.moveTo(-4, -13); g.lineTo(0, -21); g.lineTo(3, -13); g.closePath(); g.fill();
+      }
+    } else if (id === 'wallnut') {
+      const ng = g.createRadialGradient(-5, -8, 3, 0, 0, 20);
+      ng.addColorStop(0, '#deb06c');
+      ng.addColorStop(0.7, '#a87439');
+      ng.addColorStop(1, '#6f4820');
+      g.fillStyle = ng;
+      g.strokeStyle = '#4e2f12';
+      g.lineWidth = 2;
+      g.beginPath(); g.ellipse(0, 1 + bob * 0.4, 15, 19, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      // Determined eyes
+      g.fillStyle = '#fff';
+      g.beginPath(); g.ellipse(-5, -4, 3.6, 4.2, 0, 0, Math.PI * 2); g.ellipse(5, -3, 3.1, 3.8, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1e140c';
+      g.beginPath(); g.arc(-4.2, -4, 1.6, 0, Math.PI * 2); g.arc(5.8, -3, 1.5, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#4e2f12'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(-4, 6); g.quadraticCurveTo(0, 8, 5, 6); g.stroke();
+    } else if (id === 'cherry') {
+      g.translate(0, 2);
+      // Curved green stems
+      g.strokeStyle = '#2f6d18';
+      g.lineWidth = 3;
+      g.beginPath(); g.moveTo(-10, 0); g.quadraticCurveTo(-8, -16, 1, -18); g.quadraticCurveTo(10, -16, 10, 0); g.stroke();
+      // Twin angry glossy red cherries
+      for (const ox of [-10, 10]) {
+        const cg = g.createRadialGradient(ox - 3, 2, 2, ox, 6, 12);
+        cg.addColorStop(0, '#ff736a');
+        cg.addColorStop(0.6, '#d91f26');
+        cg.addColorStop(1, '#7a0d12');
+        g.fillStyle = cg;
+        g.strokeStyle = '#520608';
+        g.lineWidth = 1.6;
+        g.beginPath(); g.arc(ox, 6, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+        // Scowl
+        g.fillStyle = '#ffe975';
+        g.beginPath(); g.arc(ox - 3, 5, 1.8, 0, Math.PI * 2); g.arc(ox + 3, 5, 1.8, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#2b0608'; g.lineWidth = 1.6;
+        g.beginPath(); g.moveTo(ox - 5, 1.5); g.lineTo(ox - 1, 3.5); g.moveTo(ox + 5, 1.5); g.lineTo(ox + 1, 3.5); g.stroke();
+      }
+    }
+    g.restore();
+  }
+
+  function buildSeedBank() {
+    seedCardsEl.innerHTML = '';
+    PLANT_ORDER.forEach((id) => {
+      const def = PLANTS[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'seed-card';
+      btn.title = `${def.name} (${def.cost} sun) — Key ${def.hotkey}`;
+      btn.innerHTML = `<span class="seed-key">${def.hotkey}</span><canvas width="72" height="56"></canvas><span class="seed-cost">${def.cost}</span><div class="seed-cd" style="height:0%"></div>`;
+      const iconCanvas = btn.querySelector('canvas');
+      drawPlantIcon(iconCanvas.getContext('2d'), id, 36, 30, 0.92, 0);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ensureAudio();
+        selectPlant(id);
+      });
+      seedCardsEl.appendChild(btn);
+      cardEls[id] = { btn, cd: btn.querySelector('.seed-cd') };
+    });
+  }
+
+  function selectPlant(id) {
+    if (state !== 'playing') return;
+    if (selectedPlant === id) { selectedPlant = null; updateShovelUI(); return; }
+    if (cooldowns[id] > 0 || sun < PLANTS[id].cost) return;
+    selectedPlant = id;
+    shovelActive = false;
+    updateShovelUI();
+  }
+
+  function updateShovelUI() {
+    document.getElementById('shovelBtn').classList.toggle('selected', shovelActive);
+    PLANT_ORDER.forEach((id) => {
+      cardEls[id].btn.classList.toggle('selected', selectedPlant === id);
+    });
+  }
+
+  function updateHud() {
+    document.getElementById('sunText').textContent = Math.floor(sun);
+    document.getElementById('scoreLabel').textContent = `${Math.floor(score)} pts`;
+    document.getElementById('stageLabel').textContent = mode === 'endless' ? `Wave ${Math.max(1, waveNum)}` : `Stage ${stageIndex + 1} · ${Math.min(waveNum, totalWaves)}/${totalWaves}`;
+    const frac = mode === 'endless'
+      ? Math.min(1, (waveTimer / Math.max(1, nextWaveAt)))
+      : Math.min(1, totalWaves > 0 ? waveNum / totalWaves : 0);
+    document.getElementById('progFill').style.width = `${(frac * 100).toFixed(1)}%`;
+    document.getElementById('progHead').style.left = `${(frac * 100).toFixed(1)}%`;
+
+    PLANT_ORDER.forEach((id) => {
+      const def = PLANTS[id];
+      const cd = cooldowns[id] || 0;
+      const pct = Math.max(0, Math.min(1, cd / def.cooldown)) * 100;
+      cardEls[id].cd.style.height = `${pct.toFixed(1)}%`;
+      cardEls[id].btn.classList.toggle('disabled', cd > 0 || sun < def.cost);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Spawning & Particle Helpers
+  // ---------------------------------------------------------------------------
+  function spawnParticles(x, y, color, count = 8, speed = 85, size = 4) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (0.35 + Math.random() * 0.85) * speed;
+      particles.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 28,
+        r: size * (0.55 + Math.random() * 0.7),
+        color, life: 0, maxLife: 0.36 + Math.random() * 0.34,
+        grav: 240,
+      });
+    }
+  }
+
+  function addPopup(x, y, text, color = '#ffe966') {
+    popups.push({ x, y, text, color, life: 0, maxLife: 0.9 });
+  }
+
+  function addShake(amp, dur) {
+    shakeAmp = Math.max(shakeAmp, amp);
+    shakeTime = Math.max(shakeTime, dur);
+  }
+
+  function spawnSun(x, y, targetY, value = 25) {
+    suns.push({
+      x, y, startX: x, startY: y, targetY, value,
+      age: 0, maxAge: 10.5, collecting: false, collectT: 0,
+      vx: (Math.random() - 0.5) * 26,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function spawnZombie(type, row = null, offsetX = 0) {
+    const def = ZOMBIES[type];
+    const r = row !== null ? row : Math.floor(Math.random() * ROWS);
+    // Scale slightly in Endless mode beyond wave 4
+    const scale = mode === 'endless' && waveNum > 4 ? 1 + (waveNum - 4) * 0.08 : 1;
+    zombies.push({
+      type, row: r,
+      x: W + 24 + offsetX + Math.random() * 34,
+      hp: Math.round(def.hp * scale),
+      maxHp: Math.round(def.hp * scale),
+      armor: Math.round(def.armor * scale),
+      maxArmor: Math.round(def.armor * scale),
+      speed: def.speed * (0.94 + Math.random() * 0.14),
+      dps: def.dps,
+      score: def.score,
+      chill: 0,
+      hitFlash: 0,
+      eating: false,
+      chompTimer: 0,
+      phase: Math.random() * Math.PI * 2,
+      hatDropped: false,
+      scale: type === 'brute' ? 1.24 : 1,
+    });
+  }
+
+  function triggerNextWave() {
+    waveNum++;
+    let spec;
+    if (mode === 'endless') {
+      const budget = 2 + waveNum * 1.45;
+      const huge = waveNum % 4 === 0;
+      const list = [];
+      let rem = budget + (huge ? 2.5 : 0);
+      while (rem > 0) {
+        if (waveNum >= 5 && rem >= 4 && Math.random() < 0.25) { list.push('brute'); rem -= 3.8; }
+        else if (waveNum >= 3 && rem >= 2.2 && Math.random() < 0.34) { list.push('bucket'); rem -= 2.3; }
+        else if (waveNum >= 2 && rem >= 1.6 && Math.random() < 0.34) { list.push('sprinter'); rem -= 1.6; }
+        else if (rem >= 1.4 && Math.random() < 0.45) { list.push('cone'); rem -= 1.5; }
+        else { list.push('walker'); rem -= 1.0; }
+      }
+      spec = { huge, spawnsRaw: list };
+      nextWaveAt = Math.max(9.5, 13.5 - waveNum * 0.25);
+    } else {
+      const st = STAGES[stageIndex];
+      const wDef = st.waves[waveNum - 1];
+      const list = [];
+      wDef.spawns.forEach(([t, n]) => { for (let i = 0; i < n; i++) list.push(t); });
+      spec = { huge: !!wDef.huge, spawnsRaw: list };
+      nextWaveAt = waveNum < st.waves.length ? st.waves[waveNum].delay : 9999;
+    }
+
+    // Shuffle and stagger spawn times across the wave
+    const raw = spec.spawnsRaw;
+    for (let i = raw.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [raw[i], raw[j]] = [raw[j], raw[i]];
+    }
+    raw.forEach((t, idx) => {
+      pendingSpawns.push({ type: t, delay: idx * (spec.huge ? 0.65 : 1.35) });
+    });
+
+    if (spec.huge) {
+      SFX.wave();
+      showBanner('A HUGE WAVE IS APPROACHING!', false, 2600);
+      addShake(4, 0.35);
+    }
+    waveTimer = 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Simulation Update
+  // ---------------------------------------------------------------------------
+  function update(dt) {
+    elapsed += dt;
+
+    if (state === 'title') {
+      titleZombies.forEach((z) => {
+        z.x -= z.speed * dt;
+        if (z.x < 680) z.x = 930;
+      });
+      return;
+    }
+
+    if (state !== 'playing') return;
+
+    const gdt = dt * speedMult;
+
+    if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+    if (comboTimer > 0) {
+      comboTimer -= gdt;
+      if (comboTimer <= 0) comboCount = 0;
+    }
+
+    // Seed cooldowns
+    PLANT_ORDER.forEach((id) => {
+      if (cooldowns[id] > 0) cooldowns[id] = Math.max(0, cooldowns[id] - gdt);
+    });
+
+    // Sky sun cadence
+    skySunTimer -= gdt;
+    if (skySunTimer <= 0) {
+      skySunTimer = 7.4 + Math.random() * 2.2;
+      const sx = GRID_X + 40 + Math.random() * (COLS * CELL_W - 80);
+      const ty = GRID_Y + 70 + Math.random() * (ROWS * CELL_H - 110);
+      spawnSun(sx, -24, ty, 25);
+    }
+
+    // Wave pacing
+    waveTimer += gdt;
+    if (mode === 'endless') {
+      if (waveTimer >= nextWaveAt || (waveNum > 0 && zombies.length === 0 && pendingSpawns.length === 0 && waveTimer > 2.2)) {
+        triggerNextWave();
+      }
+    } else if (waveNum < totalWaves) {
+      if (waveTimer >= nextWaveAt || (waveNum > 0 && zombies.length === 0 && pendingSpawns.length === 0 && waveTimer > 2.0)) {
+        triggerNextWave();
+      }
+    }
+
+    // Drain staggered pending spawns
+    for (let i = pendingSpawns.length - 1; i >= 0; i--) {
+      pendingSpawns[i].delay -= gdt;
+      if (pendingSpawns[i].delay <= 0) {
+        spawnZombie(pendingSpawns[i].type);
+        pendingSpawns.splice(i, 1);
+      }
+    }
+
+    // Update plants
+    for (let i = plants.length - 1; i >= 0; i--) {
+      const p = plants[i];
+      const def = PLANTS[p.type];
+      p.timer += gdt;
+      if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - gdt * 5);
+      if (p.flash > 0) p.flash = Math.max(0, p.flash - gdt * 6);
+
+      const c = cellCenter(p.row, p.col);
+      if (p.type === 'sunflower') {
+        if (p.timer >= def.interval) {
+          p.timer = 0;
+          spawnSun(c.x + (Math.random() - 0.5) * 18, c.y - 8, c.y + 18, 25);
+          spawnParticles(c.x, c.y - 8, '#ffe75e', 5, 50, 3);
+        }
+      } else if (p.type === 'peashooter' || p.type === 'snowpea' || p.type === 'repeater') {
+        const hasTarget = zombies.some((z) => z.row === p.row && z.x > c.x - 10 && z.x < W + 10);
+        if (hasTarget && p.timer >= def.interval) {
+          p.timer = 0;
+          p.recoil = 1;
+          p.queuedShots = def.burst ? 2 : 1;
+          p.shotGap = 0;
+        }
+        if (p.queuedShots > 0) {
+          p.shotGap -= gdt;
+          if (p.shotGap <= 0) {
+            p.queuedShots--;
+            p.shotGap = 0.17;
+            projectiles.push({
+              x: c.x + 22, y: c.y - 8, row: p.row,
+              vx: 295, dmg: def.dmg, chill: def.chill || 0,
+              icy: p.type === 'snowpea',
+            });
+            SFX.pea();
+          }
+        }
+      } else if (p.type === 'cherry') {
+        if (p.timer >= def.fuse) {
+          SFX.boom();
+          addShake(10, 0.42);
+          spawnParticles(c.x, c.y, '#ff5936', 28, 175, 7);
+          spawnParticles(c.x, c.y, '#ffe66d', 16, 125, 5);
+          spawnParticles(c.x, c.y, '#332222', 12, 90, 9);
+          let blown = 0;
+          for (let j = zombies.length - 1; j >= 0; j--) {
+            const z = zombies[j];
+            const zc = cellCenter(z.row, 0);
+            if (Math.abs(z.row - p.row) <= 1 && Math.abs(z.x - c.x) <= CELL_W * 1.65) {
+              damageZombie(z, 600, false, j);
+              blown++;
+            }
+          }
+          if (blown >= 2) addPopup(c.x, c.y - 24, `BOOM! ×${blown}`, '#ff944d');
+          else addPopup(c.x, c.y - 24, 'BOOM!', '#ff944d');
+          plants.splice(i, 1);
+          continue;
+        }
+      }
+
+      if (p.hp <= 0) {
+        spawnParticles(c.x, c.y, '#59a62b', 10, 80, 4);
+        plants.splice(i, 1);
+      }
+    }
+
+    // Update projectiles
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const pr = projectiles[i];
+      pr.x += pr.vx * gdt;
+      if (pr.x > W + 30) { projectiles.splice(i, 1); continue; }
+
+      let hit = false;
+      for (let j = zombies.length - 1; j >= 0; j--) {
+        const z = zombies[j];
+        if (z.row === pr.row && Math.abs(z.x - pr.x) < 22) {
+          damageZombie(z, pr.dmg, pr.icy, j, pr.chill);
+          spawnParticles(pr.x, pr.y, pr.icy ? '#9eeeff' : '#7ae842', 6, 70, 3);
+          hit = true;
+          break;
+        }
+      }
+      if (hit) projectiles.splice(i, 1);
+    }
+
+    // Update zombies
+    for (let i = zombies.length - 1; i >= 0; i--) {
+      const z = zombies[i];
+      if (z.chill > 0) z.chill = Math.max(0, z.chill - gdt);
+      if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - gdt * 7);
+      const slowMul = z.chill > 0 ? 0.5 : 1.0;
+
+      // Check collision with plant in same row
+      let targetPlant = null;
+      for (const p of plants) {
+        if (p.row === z.row && p.type !== 'cherry') {
+          const pc = cellCenter(p.row, p.col);
+          if (z.x >= pc.x - 16 && z.x <= pc.x + 30) {
+            targetPlant = p;
+            break;
+          }
+        }
+      }
+
+      if (targetPlant) {
+        z.eating = true;
+        targetPlant.hp -= z.dps * slowMul * gdt;
+        targetPlant.flash = 0.35;
+        z.chompTimer -= gdt;
+        if (z.chompTimer <= 0) {
+          z.chompTimer = 0.55;
+          SFX.chomp();
+        }
+      } else {
+        z.eating = false;
+        z.x -= z.speed * slowMul * gdt;
+      }
+
+      // Check lawn mower trigger or Game Over
+      const mower = mowers[z.row];
+      if (mower && !mower.active && !mower.used && z.x <= GRID_X - 6) {
+        mower.active = true;
+        mower.speed = 390;
+        SFX.mower();
+        addShake(5, 0.25);
+        showBanner('LAWN MOWER SAVED THE LANE!', true, 1600);
+      } else if (z.x <= GRID_X - 62) {
+        triggerGameOver();
+        return;
+      }
+    }
+
+    // Update lawn mowers
+    mowers.forEach((m) => {
+      if (!m.active) return;
+      m.x += m.speed * gdt;
+      if (Math.random() < 0.5) spawnParticles(m.x - 18, GRID_Y + m.row * CELL_H + 54, '#e5e5e5', 1, 35, 4);
+      for (let j = zombies.length - 1; j >= 0; j--) {
+        const z = zombies[j];
+        if (z.row === m.row && Math.abs(z.x - m.x) < 34) {
+          damageZombie(z, 9999, false, j);
+        }
+      }
+      if (m.x > W + 50) { m.active = false; m.used = true; }
+    });
+
+    // Update suns (falling + smooth collection arc to HUD counter)
+    for (let i = suns.length - 1; i >= 0; i--) {
+      const s = suns[i];
+      if (s.collecting) {
+        s.collectT += dt * 2.8;
+        const t = Math.min(1, s.collectT);
+        const ease = 1 - Math.pow(1 - t, 3);
+        s.x = s.startX + (116 - s.startX) * ease;
+        s.y = s.startY + (34 - s.startY) * ease - Math.sin(t * Math.PI) * 32;
+        if (t >= 1) {
+          sun += s.value;
+          const box = document.getElementById('sunBox');
+          box.classList.add('pop');
+          setTimeout(() => box.classList.remove('pop'), 120);
+          suns.splice(i, 1);
+        }
+      } else {
+        s.age += gdt;
+        if (s.y < s.targetY) {
+          s.y = Math.min(s.targetY, s.y + 42 * gdt);
+          s.x += s.vx * gdt;
+          s.vx *= Math.pow(0.15, gdt);
+        }
+        // Optional auto-collect on hover
+        if (settings.hoverSun && Math.hypot(mouseX - s.x, mouseY - s.y) < 34) {
+          collectSun(s);
+        }
+        if (s.age >= s.maxAge) suns.splice(i, 1);
+      }
+    }
+
+    // Update particles & floating popups
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) { particles.splice(i, 1); continue; }
+      pt.vy += pt.grav * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+    }
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const pop = popups[i];
+      pop.life += dt;
+      pop.y -= 26 * dt;
+      if (pop.life >= pop.maxLife) popups.splice(i, 1);
+    }
+
+    // Campaign Victory / Stage Clear Check
+    if (mode === 'campaign' && waveNum >= totalWaves && pendingSpawns.length === 0 && zombies.length === 0) {
+      SFX.win();
+      const stageBonus = 500 + stageIndex * 250;
+      score += stageBonus;
+      if (stageIndex < STAGES.length - 1) {
+        state = 'stage_clear';
+        showResultOverlay('Stage Cleared!', `${STAGES[stageIndex].name} defended! (+${stageBonus} bonus pts)`, 'Next Stage', '');
+      } else {
+        state = 'victory';
+        const rank = recordScore('campaign', score, 'Cleared', kills);
+        showResultOverlay('VICTORY!', `You defended the backyard across all 3 stages! (+${stageBonus} bonus)`, 'Play Again', rank <= 10 ? `🏆 Ranked #${rank} on Campaign Leaderboard!` : '');
+      }
+    }
+
+    updateHud();
+  }
+
+  function damageZombie(z, dmg, icy, idx, chillDur = 0) {
+    z.hitFlash = 1;
+    if (z.armor > 0) {
+      const absorb = Math.min(z.armor, dmg);
+      z.armor -= absorb;
+      dmg -= absorb;
+      if (z.type === 'bucket') SFX.hitMetal();
+      else SFX.hitFlesh();
+      if (z.armor <= 0 && !z.hatDropped) {
+        z.hatDropped = true;
+        spawnParticles(z.x, GRID_Y + z.row * CELL_H + 14, z.type === 'bucket' ? '#b0bac4' : '#ff8a24', 10, 110, 5);
+      }
+    } else {
+      SFX.hitFlesh();
+    }
+    if (icy) {
+      if (z.chill <= 0) SFX.chill();
+      z.chill = Math.max(z.chill, chillDur || 4.5);
+    }
+    z.hp -= dmg;
+    if (z.hp <= 0) {
+      const cy = GRID_Y + z.row * CELL_H + 40;
+      comboCount++;
+      comboTimer = 2.5;
+      const bonus = comboCount >= 3 ? Math.min(100, comboCount * 15) : 0;
+      score += z.score + bonus;
+      kills++;
+      spawnParticles(z.x, cy, '#6d915c', 12, 105, 4);
+      addPopup(z.x, cy - 26, bonus > 0 ? `+${z.score + bonus} (${comboCount}×)` : `+${z.score}`, bonus > 0 ? '#a8ff66' : '#ffe972');
+      zombies.splice(idx, 1);
+    }
+  }
+
+  function collectSun(s) {
+    if (s.collecting) return;
+    s.collecting = true;
+    s.startX = s.x;
+    s.startY = s.y;
+    s.collectT = 0;
+    SFX.sun();
+    addPopup(s.x, s.y - 12, `+${s.value}`, '#fff06b');
+  }
+
+  function triggerGameOver() {
+    state = 'gameover';
+    SFX.lose();
+    addShake(12, 0.55);
+    const progLabel = mode === 'endless' ? `Wave ${Math.max(1, waveNum)}` : `Stage ${stageIndex + 1}`;
+    const rank = recordScore(mode, score, progLabel, kills);
+    showResultOverlay(
+      'THE ZOMBIES ATE YOUR BRAINS!',
+      mode === 'endless' ? `You held out through ${progLabel}.` : `Overrun on ${STAGES[stageIndex].name}.`,
+      'Try Again',
+      rank <= 10 ? `🏆 New Entry: #${rank} on ${mode === 'endless' ? 'Endless' : 'Campaign'} Leaderboard!` : ''
+    );
+    updateHud();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rendering the Sunlit Suburban Garden
+  // ---------------------------------------------------------------------------
+  function drawBackground() {
+    const st = mode === 'campaign' ? STAGES[stageIndex] : STAGES[Math.min(2, Math.floor((waveNum - 1) / 3))];
+
+    // Sky strip
+    const sg = ctx.createLinearGradient(0, 0, 0, GRID_Y);
+    sg.addColorStop(0, st.skyTop);
+    sg.addColorStop(1, st.skyBot);
+    ctx.fillStyle = sg;
+    ctx.fillRect(0, 0, W, GRID_Y + 6);
+
+    // Distant fluffy clouds
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    for (let i = 0; i < 4; i++) {
+      const cx = ((i * 260 + elapsed * (5 + i * 2)) % (W + 180)) - 90;
+      const cy = 28 + (i % 2) * 18;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 38, 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 22, cy - 5, 24, 15, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - 24, cy + 2, 22, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // White picket fence along top of lawn
+    ctx.fillStyle = '#c8c4b4';
+    ctx.fillRect(GRID_X - 24, GRID_Y - 26, W - GRID_X + 30, 8);
+    ctx.fillRect(GRID_X - 24, GRID_Y - 12, W - GRID_X + 30, 7);
+    for (let x = GRID_X - 20; x < W; x += 22) {
+      ctx.fillStyle = '#f2efe2';
+      ctx.beginPath();
+      ctx.moveTo(x, GRID_Y + 2);
+      ctx.lineTo(x, GRID_Y - 30);
+      ctx.lineTo(x + 7, GRID_Y - 38);
+      ctx.lineTo(x + 14, GRID_Y - 30);
+      ctx.lineTo(x + 14, GRID_Y + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(120,115,98,0.4)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // House porch / brick wall on the left
+    const houseGrad = ctx.createLinearGradient(0, 0, GRID_X - 20, 0);
+    houseGrad.addColorStop(0, '#5d3422');
+    houseGrad.addColorStop(0.75, '#7e482e');
+    houseGrad.addColorStop(1, '#4f2c1c');
+    ctx.fillStyle = houseGrad;
+    ctx.fillRect(0, GRID_Y - 6, GRID_X - 66, H - GRID_Y + 12);
+
+    // Warm stone entryway patio
+    ctx.fillStyle = '#b9ad92';
+    ctx.fillRect(GRID_X - 66, GRID_Y - 2, 66, ROWS * CELL_H + 8);
+    for (let r = 0; r < ROWS; r++) {
+      ctx.strokeStyle = 'rgba(65,56,42,0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(GRID_X - 66, GRID_Y + r * CELL_H, 66, CELL_H);
+    }
+
+    // Right-side concrete sidewalk & street curb
+    const roadX = GRID_X + COLS * CELL_W;
+    ctx.fillStyle = '#c9c4b8';
+    ctx.fillRect(roadX, GRID_Y - 2, 34, ROWS * CELL_H + 8);
+    ctx.fillStyle = '#555b61';
+    ctx.fillRect(roadX + 34, GRID_Y - 2, W - roadX, ROWS * CELL_H + 8);
+    ctx.fillStyle = '#a39f94';
+    ctx.fillRect(roadX + 32, GRID_Y - 2, 4, ROWS * CELL_H + 8);
+
+    // Checkered 5 x 9 sunlit lawn
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const x = GRID_X + c * CELL_W;
+        const y = GRID_Y + r * CELL_H;
+        const alt = (r + c) % 2 === 0;
+        ctx.fillStyle = alt ? st.grassA : st.grassB;
+        ctx.fillRect(x, y, CELL_W, CELL_H);
+
+        // Subtle mowed grass texture tufts
+        ctx.fillStyle = alt ? 'rgba(255,255,200,0.06)' : 'rgba(0,0,0,0.05)';
+        ctx.fillRect(x + 8, y + 18, 12, 3);
+        ctx.fillRect(x + 48, y + 54, 14, 3);
+      }
+    }
+
+    // Bottom garden flower border
+    ctx.fillStyle = '#366820';
+    ctx.fillRect(0, GRID_Y + ROWS * CELL_H, W, H - (GRID_Y + ROWS * CELL_H));
+    for (let x = 24; x < W; x += 64) {
+      ctx.fillStyle = x % 128 === 24 ? '#ff6f8e' : '#ffe45e';
+      ctx.beginPath(); ctx.arc(x, H - 14, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(x, H - 14, 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Subtle atmospheric lighting tint (morning/midday/sunset)
+    ctx.fillStyle = st.tint;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawMower(m) {
+    if (m.used) return;
+    const x = m.x;
+    const y = GRID_Y + m.row * CELL_H + 54;
+    ctx.save();
+    ctx.translate(x, y);
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath(); ctx.ellipse(0, 8, 22, 6, 0, 0, Math.PI * 2); ctx.fill();
+    // Handle
+    ctx.strokeStyle = '#3b3e42';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.moveTo(-10, -2); ctx.lineTo(-22, -26); ctx.stroke();
+    // Red mower body
+    ctx.fillStyle = '#d93228';
+    ctx.strokeStyle = '#6b120e';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(-18, -10, 36, 16, 6); ctx.fill(); ctx.stroke();
+    // Engine block
+    ctx.fillStyle = '#4a5058';
+    ctx.fillRect(-6, -18, 16, 10);
+    // Spinning wheels
+    const ang = m.active ? elapsed * 24 : 0;
+    for (const wx of [-12, 12]) {
+      ctx.save();
+      ctx.translate(wx, 6);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#1b1d20';
+      ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#dadde2';
+      ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawPlant(p) {
+    const c = cellCenter(p.row, p.col);
+    const scale = p.type === 'cherry'
+      ? 1.0 + Math.pow(p.timer / PLANTS.cherry.fuse, 2) * 0.42
+      : 1.0;
+
+    ctx.save();
+    // Ground contact shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';
+    ctx.beginPath(); ctx.ellipse(c.x, c.y + 24, 21, 7, 0, 0, Math.PI * 2); ctx.fill();
+
+    const recoilX = (p.recoil || 0) * -6;
+    drawPlantIcon(ctx, p.type, c.x + recoilX, c.y + 2, scale * 1.15, elapsed + p.phase);
+
+    // Wall-Nut crack states
+    if (p.type === 'wallnut') {
+      const ratio = p.hp / p.maxHp;
+      if (ratio < 0.7) {
+        ctx.strokeStyle = '#3b210b'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(c.x - 10, c.y - 12); ctx.lineTo(c.x - 2, c.y - 2); ctx.lineTo(c.x - 9, c.y + 8); ctx.stroke();
+      }
+      if (ratio < 0.38) {
+        ctx.beginPath(); ctx.moveTo(c.x + 8, c.y - 14); ctx.lineTo(c.x + 3, c.y - 4); ctx.lineTo(c.x + 12, c.y + 10); ctx.stroke();
+      }
+    }
+
+    // Hurt flash tint
+    if (p.flash > 0.05) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.min(0.45, p.flash * 0.8)})`;
+      ctx.beginPath(); ctx.arc(c.x, c.y, 18, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Subtle HP bar when damaged
+    if (p.type !== 'cherry' && p.hp < p.maxHp) {
+      const w = 36;
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(c.x - w / 2, c.y + 27, w, 4);
+      const frac = Math.max(0, p.hp / p.maxHp);
+      ctx.fillStyle = frac > 0.5 ? '#7ae842' : (frac > 0.25 ? '#ffc83d' : '#ff4d3e');
+      ctx.fillRect(c.x - w / 2, c.y + 27, w * frac, 4);
+    }
+    ctx.restore();
+  }
+
+  function drawZombie(z, overrideY = null) {
+    const baseY = overrideY !== null ? overrideY : (GRID_Y + z.row * CELL_H + 54);
+    const bob = Math.abs(Math.sin(elapsed * (z.type === 'sprinter' ? 9 : 4.6) + z.phase)) * 4;
+    const sway = Math.sin(elapsed * 4.2 + z.phase) * 0.07;
+    const icy = z.chill > 0;
+    const sc = z.scale || 1;
+
+    ctx.save();
+    ctx.translate(z.x, baseY);
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.30)';
+    ctx.beginPath(); ctx.ellipse(0, 6, 18 * sc, 6 * sc, 0, 0, Math.PI * 2); ctx.fill();
+
+    ctx.scale(sc, sc);
+    ctx.translate(0, -bob);
+    ctx.rotate(sway + (z.eating ? Math.sin(elapsed * 18) * 0.06 : 0));
+
+    // Legs
+    const legSwing = Math.sin(elapsed * (z.type === 'sprinter' ? 11 : 5) + z.phase) * 6;
+    ctx.strokeStyle = '#333b4a';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, -14); ctx.lineTo(-4 + legSwing, 4);
+    ctx.moveTo(5, -14); ctx.lineTo(5 - legSwing, 4);
+    ctx.stroke();
+
+    // Torso / Jacket
+    ctx.fillStyle = z.type === 'sprinter' ? '#c93832' : (z.type === 'brute' ? '#3d4758' : (icy ? '#4f708f' : '#584437'));
+    ctx.strokeStyle = '#201812';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(-11, -38, 22, 26, 6); ctx.fill(); ctx.stroke();
+
+    // Tie / Athlete stripe
+    if (z.type !== 'sprinter') {
+      ctx.fillStyle = '#c92e2e';
+      ctx.beginPath(); ctx.moveTo(-2, -36); ctx.lineTo(2, -36); ctx.lineTo(0, -21); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillStyle = '#ffe55c';
+      ctx.fillRect(-10, -30, 20, 4);
+    }
+
+    // Outstretched shambling arms
+    ctx.strokeStyle = icy ? '#88b4cc' : '#85a972';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-6, -32); ctx.lineTo(-22, -28 + Math.sin(elapsed * 6 + z.phase) * 3);
+    ctx.stroke();
+
+    // Head
+    const skin = z.hitFlash > 0.15 ? '#e8f5dd' : (icy ? '#8ec9df' : '#8ab072');
+    ctx.fillStyle = skin;
+    ctx.strokeStyle = '#2b3823';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(-2, -49, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // Goofy eyes & grimace
+    ctx.fillStyle = '#fff9d6';
+    ctx.beginPath(); ctx.arc(-7, -51, 3.6, 0, Math.PI * 2); ctx.arc(1, -50, 2.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1b1d1b';
+    ctx.beginPath(); ctx.arc(-8, -51, 1.5, 0, Math.PI * 2); ctx.arc(0, -50, 1.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3b1c1c';
+    ctx.beginPath(); ctx.roundRect(-9, -44, 9, 4, 2); ctx.fill();
+
+    // Armor headgear (visual damage states!)
+    if (z.type === 'cone' && z.armor > 0) {
+      ctx.fillStyle = z.armor < z.maxArmor * 0.5 ? '#e06c18' : '#ff8c28';
+      ctx.strokeStyle = '#7c3608';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-14, -56); ctx.lineTo(-2, -80); ctx.lineTo(10, -56); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff4e0';
+      ctx.fillRect(-7, -66, 10, 3);
+    } else if (z.type === 'bucket' && z.armor > 0) {
+      ctx.fillStyle = z.armor < z.maxArmor * 0.5 ? '#7c858f' : '#adb6c0';
+      ctx.strokeStyle = '#343b42';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-14, -55); ctx.lineTo(-11, -74); ctx.lineTo(8, -74); ctx.lineTo(11, -55); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    } else if (z.type === 'sprinter') {
+      ctx.fillStyle = '#ffe55c';
+      ctx.fillRect(-15, -56, 26, 4.5);
+    } else if (z.type === 'brute') {
+      ctx.fillStyle = '#ffd84a';
+      ctx.fillRect(-10, -64, 16, 6);
+    }
+
+    ctx.restore();
+
+    // Subtle HP bar when damaged
+    if (z.hp + z.armor < z.maxHp + z.maxArmor) {
+      const frac = Math.max(0, (z.hp + z.armor) / (z.maxHp + z.maxArmor));
+      const bw = 34 * sc;
+      ctx.fillStyle = 'rgba(0,0,0,0.52)';
+      ctx.fillRect(z.x - bw / 2, baseY - 76 * sc, bw, 4);
+      ctx.fillStyle = icy ? '#63dcff' : (frac > 0.5 ? '#9ef048' : (frac > 0.25 ? '#ffca3d' : '#ff493d'));
+      ctx.fillRect(z.x - bw / 2, baseY - 76 * sc, bw * frac, 4);
+    }
+  }
+
+  function drawSunOrb(s) {
+    const pulse = 1 + Math.sin(elapsed * 5 + s.phase) * 0.08;
+    const fade = s.age > s.maxAge - 2 ? Math.max(0.25, (s.maxAge - s.age) / 2) : 1;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.globalAlpha = fade;
+    ctx.scale(pulse, pulse);
+
+    // Outer glow
+    const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 28);
+    g.addColorStop(0, 'rgba(255,244,120,0.9)');
+    g.addColorStop(0.55, 'rgba(255,204,40,0.4)');
+    g.addColorStop(1, 'rgba(255,204,40,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
+
+    // Rays
+    ctx.fillStyle = '#ffcb2e';
+    for (let i = 0; i < 8; i++) {
+      ctx.save();
+      ctx.rotate((i / 8) * Math.PI * 2 + elapsed * 1.4);
+      ctx.beginPath(); ctx.moveTo(-4, -13); ctx.lineTo(0, -21); ctx.lineTo(4, -13); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    // Core
+    ctx.fillStyle = '#fff394';
+    ctx.strokeStyle = '#e5910b';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 12.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    if (shakeTime > 0) {
+      const m = shakeAmp * (shakeTime / 0.45);
+      ctx.translate((Math.random() - 0.5) * m * 2, (Math.random() - 0.5) * m * 2);
+    }
+
+    drawBackground();
+
+    // Hover placement ghost
+    if (state === 'playing' && hoverCell) {
+      const { row, col } = hoverCell;
+      const gx = GRID_X + col * CELL_W;
+      const gy = GRID_Y + row * CELL_H;
+      const occupied = plants.some((p) => p.row === row && p.col === col);
+      if (shovelActive) {
+        ctx.fillStyle = occupied ? 'rgba(255,80,60,0.34)' : 'rgba(255,255,255,0.12)';
+        ctx.fillRect(gx + 2, gy + 2, CELL_W - 4, CELL_H - 4);
+      } else if (selectedPlant) {
+        ctx.fillStyle = occupied ? 'rgba(255,70,60,0.28)' : 'rgba(255,255,190,0.24)';
+        ctx.fillRect(gx + 2, gy + 2, CELL_W - 4, CELL_H - 4);
+        if (!occupied) {
+          ctx.save();
+          ctx.globalAlpha = 0.58;
+          drawPlantIcon(ctx, selectedPlant, gx + CELL_W / 2, gy + CELL_H / 2 + 2, 1.12, elapsed);
+          ctx.restore();
+        }
+      }
+    }
+
+    // Lawn mowers
+    mowers.forEach(drawMower);
+
+    // Plants sorted nicely by row
+    plants.forEach(drawPlant);
+
+    // Title screen showcase plants
+    if (state === 'title') {
+      drawPlantIcon(ctx, 'sunflower', GRID_X + 39, GRID_Y + CELL_H * 1.5, 1.15, elapsed);
+      drawPlantIcon(ctx, 'peashooter', GRID_X + CELL_W + 39, GRID_Y + CELL_H * 1.5, 1.15, elapsed + 1);
+      drawPlantIcon(ctx, 'snowpea', GRID_X + CELL_W + 39, GRID_Y + CELL_H * 2.5, 1.15, elapsed + 2);
+      drawPlantIcon(ctx, 'wallnut', GRID_X + CELL_W * 3 + 39, GRID_Y + CELL_H * 2.5, 1.15, elapsed + 0.5);
+      drawPlantIcon(ctx, 'repeater', GRID_X + CELL_W + 39, GRID_Y + CELL_H * 3.5, 1.15, elapsed + 3);
+      titleZombies.forEach((z) => drawZombie({ ...z, armor: 100, maxArmor: 100, hp: 100, maxHp: 100, chill: 0, hitFlash: 0, scale: 1 }));
+    }
+
+    // Projectiles
+    projectiles.forEach((pr) => {
+      ctx.save();
+      ctx.fillStyle = pr.icy ? '#5cd4ff' : '#7ae83e';
+      ctx.strokeStyle = pr.icy ? '#1b6d96' : '#2e6e14';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(pr.x, pr.y, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath(); ctx.arc(pr.x - 2.2, pr.y - 2.2, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    });
+
+    // Zombies sorted by row & Y for clean depth overlap
+    zombies.slice().sort((a, b) => a.row - b.row || a.x - b.x).forEach((z) => drawZombie(z));
+
+    // Particles
+    particles.forEach((pt) => {
+      const a = 1 - pt.life / pt.maxLife;
+      ctx.fillStyle = pt.color;
+      ctx.globalAlpha = a;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r * (0.4 + 0.6 * a), 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    });
+
+    // Floating suns (always on top of lawn entities so clickable!)
+    suns.forEach(drawSunOrb);
+
+    // Floating text popups
+    ctx.font = 'bold 15px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center';
+    popups.forEach((pop) => {
+      const a = 1 - pop.life / pop.maxLife;
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = 'rgba(20,12,6,0.85)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(pop.text, pop.x, pop.y);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.globalAlpha = 1;
+    });
+
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pointer Mapping & Gameplay Interaction
+  // ---------------------------------------------------------------------------
+  function canvasPoint(evt) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((evt.clientX - rect.left) / rect.width) * W,
+      y: ((evt.clientY - rect.top) / rect.height) * H,
+    };
+  }
+
+  function cellAt(x, y) {
+    const col = Math.floor((x - GRID_X) / CELL_W);
+    const row = Math.floor((y - GRID_Y) / CELL_H);
+    if (col >= 0 && col < COLS && row >= 0 && row < ROWS) return { row, col };
+    return null;
+  }
+
+  canvas.addEventListener('pointermove', (e) => {
+    const pt = canvasPoint(e);
+    mouseX = pt.x; mouseY = pt.y;
+    hoverCell = cellAt(pt.x, pt.y);
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    hoverCell = null; mouseX = -999; mouseY = -999;
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    ensureAudio();
+    if (state !== 'playing') return;
+    const pt = canvasPoint(e);
+    mouseX = pt.x; mouseY = pt.y;
+
+    // 1. Check floating sun click first
+    for (let i = suns.length - 1; i >= 0; i--) {
+      const s = suns[i];
+      if (!s.collecting && Math.hypot(pt.x - s.x, pt.y - s.y) < 34) {
+        collectSun(s);
+        return;
+      }
+    }
+
+    // 2. Grid placement or shovel removal
+    const cell = cellAt(pt.x, pt.y);
+    if (!cell) {
+      selectedPlant = null;
+      shovelActive = false;
+      updateShovelUI();
+      return;
+    }
+
+    const existingIdx = plants.findIndex((p) => p.row === cell.row && p.col === cell.col);
+
+    if (shovelActive) {
+      if (existingIdx !== -1) {
+        const removed = plants.splice(existingIdx, 1)[0];
+        const refund = Math.round(PLANTS[removed.type].cost * 0.25);
+        sun += refund;
+        const c = cellCenter(cell.row, cell.col);
+        spawnParticles(c.x, c.y, '#8a5d33', 10, 80, 4);
+        addPopup(c.x, c.y - 12, `+${refund} refund`, '#ffd866');
+        SFX.dig();
+      }
+      shovelActive = false;
+      updateShovelUI();
+      updateHud();
+      return;
+    }
+
+    if (selectedPlant && existingIdx === -1) {
+      const def = PLANTS[selectedPlant];
+      if (sun >= def.cost && cooldowns[selectedPlant] <= 0) {
+        sun -= def.cost;
+        cooldowns[selectedPlant] = def.cooldown;
+        const c = cellCenter(cell.row, cell.col);
+        plants.push({
+          type: selectedPlant,
+          row: cell.row,
+          col: cell.col,
+          hp: def.hp,
+          maxHp: def.hp,
+          timer: selectedPlant === 'sunflower' ? 3.2 : 0, // quicker first sun
+          recoil: 0,
+          flash: 0,
+          queuedShots: 0,
+          shotGap: 0,
+          phase: Math.random() * Math.PI * 2,
+        });
+        spawnParticles(c.x, c.y + 16, '#794d29', 9, 65, 3.5);
+        SFX.plant();
+        selectedPlant = null;
+        updateShovelUI();
+        updateHud();
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // UI Wiring & Screens
+  // ---------------------------------------------------------------------------
+  const overlays = {
+    title: document.getElementById('titleOverlay'),
+    pause: document.getElementById('pauseOverlay'),
+    result: document.getElementById('resultOverlay'),
+    lb: document.getElementById('lbOverlay'),
+    almanac: document.getElementById('almanacOverlay'),
+    settings: document.getElementById('settingsOverlay'),
+  };
+
+  function hideAllOverlays() {
+    Object.values(overlays).forEach((el) => el.classList.add('hidden'));
+  }
+
+  function startRun(newMode, stage = 0) {
+    ensureAudio();
+    startMusicLoop();
+    mode = newMode;
+    stageIndex = stage;
+    resetBoard(stage > 0);
+    hideAllOverlays();
+    document.getElementById('hud').classList.remove('hidden');
+    state = 'playing';
+    showBanner(mode === 'endless' ? 'ENDLESS SURVIVAL!' : STAGES[stageIndex].name.toUpperCase(), true, 2200);
+  }
+
+  function showResultOverlay(title, sub, primaryLabel, badge) {
+    hideAllOverlays();
+    document.getElementById('resultTitle').textContent = title;
+    document.getElementById('resultSub').textContent = sub;
+    document.getElementById('resScore').textContent = Math.floor(score);
+    document.getElementById('resKills').textContent = kills;
+    document.getElementById('resWave').textContent = mode === 'endless' ? Math.max(1, waveNum) : `${stageIndex + 1}/3`;
+    document.getElementById('resPrimaryBtn').textContent = primaryLabel;
+    document.getElementById('resultBadge').textContent = badge || '';
+    overlays.result.classList.remove('hidden');
+  }
+
+  function renderLeaderboard(tab = 'endless') {
+    document.getElementById('lbTabEndless').className = `btn sm ${tab === 'endless' ? 'amber' : 'slate'}`;
+    document.getElementById('lbTabCampaign').className = `btn sm ${tab === 'campaign' ? 'amber' : 'slate'}`;
+    const body = document.getElementById('lbBody');
+    const rows = leaderboards[tab] || [];
+    body.innerHTML = rows.length
+      ? rows.map((r, i) => `
+          <tr class="${r.me ? 'me' : ''}">
+            <td>${i + 1}</td>
+            <td>${escapeHtml(r.name)}${r.seed ? ' <span style="opacity:.6;font-size:10px;">(bot)</span>' : ''}</td>
+            <td class="num">${r.score}</td>
+            <td class="num">${escapeHtml(r.progress)}</td>
+            <td class="num">${r.kills}</td>
+            <td class="num">${escapeHtml(r.date)}</td>
+          </tr>
+        `).join('')
+      : '<tr><td colspan="6" style="text-align:center;opacity:.7;">No runs yet — plant some seeds!</td></tr>';
+  }
+
+  function renderAlmanac(tab = 'plants') {
+    document.getElementById('almTabPlants').className = `btn sm ${tab === 'plants' ? 'amber' : 'slate'}`;
+    document.getElementById('almTabZombies').className = `btn sm ${tab === 'zombies' ? 'amber' : 'slate'}`;
+    const grid = document.getElementById('almanacGrid');
+    if (tab === 'plants') {
+      grid.innerHTML = PLANT_ORDER.map((id) => {
+        const d = PLANTS[id];
+        return `<div class="almanac-item"><h4>${d.name} (${d.cost}☀)</h4><p>${d.desc}</p><span class="tag">${d.tag}</span></div>`;
+      }).join('');
+    } else {
+      grid.innerHTML = Object.values(ZOMBIES).map((d) =>
+        `<div class="almanac-item"><h4>${d.name}</h4><p>${d.desc}</p><span class="tag">${d.tag}</span></div>`
+      ).join('');
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function syncSettingsButtons() {
+    document.getElementById('setSfxBtn').textContent = settings.sfx ? 'ON' : 'OFF';
+    document.getElementById('setMusicBtn').textContent = settings.music ? 'ON' : 'OFF';
+    document.getElementById('setHoverSunBtn').textContent = settings.hoverSun ? 'ON' : 'OFF';
+    document.getElementById('muteBtn').textContent = (settings.sfx || settings.music) ? '🔊' : '🔇';
+  }
+
+  function togglePause() {
+    if (state === 'playing') {
+      state = 'paused';
+      overlays.pause.classList.remove('hidden');
+    } else if (state === 'paused') {
+      state = 'playing';
+      overlays.pause.classList.add('hidden');
+    }
+  }
+
+  document.getElementById('startCampaignBtn').addEventListener('click', () => startRun('campaign', 0));
+  document.getElementById('startEndlessBtn').addEventListener('click', () => startRun('endless', 0));
+  document.getElementById('openLbBtn').addEventListener('click', () => { renderLeaderboard('endless'); overlays.lb.classList.remove('hidden'); });
+  document.getElementById('openAlmanacBtn').addEventListener('click', () => { renderAlmanac('plants'); overlays.almanac.classList.remove('hidden'); });
+  document.getElementById('openSettingsBtn').addEventListener('click', () => { syncSettingsButtons(); overlays.settings.classList.remove('hidden'); });
+
+  document.getElementById('lbTabEndless').addEventListener('click', () => renderLeaderboard('endless'));
+  document.getElementById('lbTabCampaign').addEventListener('click', () => renderLeaderboard('campaign'));
+  document.getElementById('lbCloseBtn').addEventListener('click', () => overlays.lb.classList.add('hidden'));
+  document.getElementById('lbResetBtn').addEventListener('click', () => {
+    leaderboards = structuredClone(DEFAULT_LB);
+    saveLeaderboards();
+    renderLeaderboard('endless');
+  });
+
+  document.getElementById('almTabPlants').addEventListener('click', () => renderAlmanac('plants'));
+  document.getElementById('almTabZombies').addEventListener('click', () => renderAlmanac('zombies'));
+  document.getElementById('almCloseBtn').addEventListener('click', () => overlays.almanac.classList.add('hidden'));
+
+  document.getElementById('setSfxBtn').addEventListener('click', () => { settings.sfx = !settings.sfx; saveSettings(); syncSettingsButtons(); });
+  document.getElementById('setMusicBtn').addEventListener('click', () => { settings.music = !settings.music; saveSettings(); syncSettingsButtons(); });
+  document.getElementById('setHoverSunBtn').addEventListener('click', () => { settings.hoverSun = !settings.hoverSun; saveSettings(); syncSettingsButtons(); });
+  document.getElementById('setCloseBtn').addEventListener('click', () => overlays.settings.classList.add('hidden'));
+
+  document.getElementById('shovelBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (state !== 'playing') return;
+    shovelActive = !shovelActive;
+    if (shovelActive) selectedPlant = null;
+    updateShovelUI();
+  });
+
+  document.getElementById('speedBtn').addEventListener('click', () => {
+    speedMult = speedMult === 1 ? 2 : 1;
+    const b = document.getElementById('speedBtn');
+    b.textContent = `${speedMult}×`;
+    b.classList.toggle('active', speedMult === 2);
+  });
+
+  document.getElementById('muteBtn').addEventListener('click', () => {
+    const anyOn = settings.sfx || settings.music;
+    settings.sfx = !anyOn;
+    settings.music = !anyOn;
+    saveSettings();
+    syncSettingsButtons();
+  });
+
+  document.getElementById('pauseBtn').addEventListener('click', togglePause);
+  document.getElementById('resumeBtn').addEventListener('click', togglePause);
+  document.getElementById('restartPauseBtn').addEventListener('click', () => startRun(mode, mode === 'campaign' ? stageIndex : 0));
+  document.getElementById('menuBtn').addEventListener('click', returnToTitle);
+  document.getElementById('quitPauseBtn').addEventListener('click', returnToTitle);
+  document.getElementById('resMenuBtn').addEventListener('click', returnToTitle);
+  document.getElementById('resLbBtn').addEventListener('click', () => {
+    renderLeaderboard(mode === 'endless' ? 'endless' : 'campaign');
+    overlays.lb.classList.remove('hidden');
+  });
+  document.getElementById('resPrimaryBtn').addEventListener('click', () => {
+    if (state === 'stage_clear') startRun('campaign', stageIndex + 1);
+    else startRun(mode, 0);
+  });
+
+  function returnToTitle() {
+    state = 'title';
+    hideAllOverlays();
+    document.getElementById('hud').classList.add('hidden');
+    overlays.title.classList.remove('hidden');
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    if (state === 'playing' || state === 'paused') {
+      if (e.code === 'Space' || e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        togglePause();
+      } else if (e.key === 'f' || e.key === 'F') {
+        document.getElementById('speedBtn').click();
+      } else if (e.key === 'q' || e.key === 'Q' || e.key === 's' || e.key === 'S') {
+        shovelActive = !shovelActive;
+        if (shovelActive) selectedPlant = null;
+        updateShovelUI();
+      } else if (e.key === 'Escape') {
+        selectedPlant = null; shovelActive = false; updateShovelUI();
+      } else {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < PLANT_ORDER.length) selectPlant(PLANT_ORDER[idx]);
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Main Animation Loop
+  // ---------------------------------------------------------------------------
+  let lastTs = 0;
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(Math.max((ts - lastTs) / 1000, 0.001), 0.05);
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  buildSeedBank();
+  syncSettingsButtons();
+  initTitleDecor();
+  updateHud();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

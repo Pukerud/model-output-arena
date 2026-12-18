@@ -1262,6 +1262,21 @@ window.ARENA = {
         "03-threejs-thriller":  "providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4/03-threejs-thriller/output.html",
       },
     },
+    {
+      provider: "google",
+      provider_display: "Google",
+      model: "gemini-helium-xhigh",
+      model_display: "Gemini Helium (XHigh)",
+      hosting: "api",
+      weights: "closed",
+      path: "providers/google/gemini-helium-xhigh",
+      added: "2026-12-18",
+      outputs: {
+        "01-car-parallax":      "providers/google/gemini-helium-xhigh/01-car-parallax/output.html",
+        "02-plants-vs-zombies": "providers/google/gemini-helium-xhigh/02-plants-vs-zombies/output.html",
+        "03-threejs-thriller":  "providers/google/gemini-helium-xhigh/03-threejs-thriller/output.html",
+      },
+    },
 
 
 
