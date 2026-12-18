@@ -115,6 +115,29 @@ window.ARENA_RUN_METRICS = {
       "total_tokens": null
     }
   },
+  "providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4": {
+    "schema_version": 1,
+    "provider": "llamacpp",
+    "model": "nemochonk-nano-95b-heretic-mxfp4",
+    "scope": "three-prompt-run",
+    "test_ids": [
+      "01-car-parallax",
+      "02-plants-vs-zombies",
+      "03-threejs-thriller"
+    ],
+    "status": "completed",
+    "started_at": "2026-12-18T11:22:59.706Z",
+    "completed_at": "2026-12-18T13:24:33.151Z",
+    "duration_ms": 7293445,
+    "usage": {
+      "coverage": "unavailable",
+      "source": "",
+      "reason": "OpenClaw did not expose a trustworthy cumulative whole-run token count for all generation, retry, and verification calls; only partial per-child usage was visible.",
+      "input_tokens": null,
+      "output_tokens": null,
+      "total_tokens": null
+    }
+  },
   "providers/llamacpp/qwen3.8-flash-next-unsloth-v31-iq4-xs-ple-q8-0-projection-2slot": {
     "schema_version": 1,
     "provider": "llamacpp",

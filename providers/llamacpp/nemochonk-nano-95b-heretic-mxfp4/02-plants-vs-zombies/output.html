@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lawn Defense — Plants vs Zombies</title>
+<style>
+  :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 50% 0,#263b46 0,#101a24 55%,#080e16 100%);color:#f4f7f5}
+  button{font:inherit;cursor:pointer;border:0}
+  #app{position:relative;width:min(96vw,960px,153.6vh);aspect-ratio:8/5;border-radius:24px;overflow:hidden;box-shadow:0 28px 80px #0009,0 0 0 1px #ffffff18;background:#1d3b32}
+  #gameStage{position:absolute;inset:0}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #mobileHelp{display:none}
+  #hud{position:absolute;top:14px;left:18px;right:18px;display:none;align-items:center;gap:10px;pointer-events:none;z-index:3}
+  #hud.active{display:flex}
+  .stat{display:flex;align-items:center;gap:7px;padding:9px 13px;border-radius:12px;background:#0b1720b8;border:1px solid #ffffff20;backdrop-filter:blur(8px);font-weight:800;box-shadow:0 5px 18px #0003}
+  .stat small{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#b8c8c2;font-weight:700}
+  .stat span{font-size:18px;line-height:1}
+  #pauseBtn{margin-left:auto;pointer-events:auto;padding:10px 16px;border-radius:12px;background:#f4f7f5;color:#17251f;font-weight:900;box-shadow:0 5px 18px #0004}
+  #toolbar{position:absolute;left:50%;bottom:13px;transform:translateX(-50%);display:none;gap:8px;padding:8px;border-radius:16px;background:#0b1720d9;border:1px solid #ffffff20;backdrop-filter:blur(10px);z-index:3;box-shadow:0 8px 24px #0005}
+  #toolbar.active{display:flex}
+  .plant-btn{min-width:82px;padding:8px 10px;border-radius:11px;background:#ffffff0d;color:#eaf3ed;border:1px solid #ffffff12;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:7px;align-items:center;text-align:left;transition:.15s transform,.15s background,.15s border-color}
+  .plant-btn:hover{transform:translateY(-2px);background:#ffffff18}
+  .plant-btn.selected{background:#d9f99d;color:#1c321f;border-color:#ecfccb;box-shadow:0 0 0 2px #a3e63555}
+  .plant-btn.poor{opacity:.48}
+  .plant-btn .orb{grid-row:1/3;width:25px;height:25px;border-radius:50%;display:block;box-shadow:inset -4px -5px 0 #0002}
+  .orb.pea{background:#65a30d}.orb.sun{background:#facc15}.orb.nut{background:#a16207}.orb.bomb{background:#ef4444}
+  .plant-btn b{font-size:12px;line-height:1.1}.plant-btn small{font-size:11px;color:#b8c8c2;font-weight:800}
+  .plant-btn.selected small{color:#365314}
+  .screen{position:absolute;inset:0;display:none;place-items:center;padding:22px;background:#07111bcc;backdrop-filter:blur(9px);z-index:5;text-align:center}
+  .screen.active{display:grid}
+  .card{width:min(560px,100%);max-height:100%;overflow:auto;padding:clamp(20px,4vw,38px);border-radius:22px;background:linear-gradient(145deg,#1d302eea,#101c25f2);border:1px solid #ffffff24;box-shadow:0 20px 60px #0007}
+  .kicker{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#bef264;font-weight:900;margin-bottom:10px}
+  h1{margin:0;font-size:clamp(42px,8vw,76px);line-height:.88;letter-spacing:-.06em;color:#f7fee7;text-shadow:0 5px 0 #65a30d55}
+  h2{margin:0 0 12px;font-size:clamp(26px,5vw,40px);letter-spacing:-.04em}
+  p{color:#c4d2cb;line-height:1.55;margin:14px 0}
+  .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:24px}
+  .actions button,.card>button{padding:12px 18px;border-radius:12px;background:#ffffff12;color:#f4f7f5;border:1px solid #ffffff20;font-weight:800;transition:.15s transform,.15s background}
+  .actions button:hover,.card>button:hover{transform:translateY(-2px);background:#ffffff22}
+  .actions .primary,.card>button.primary{background:#bef264;color:#1a2e16;border-color:#ecfccb}
+  .plan{text-align:left;display:grid;gap:10px;padding:0;list-style:none;counter-reset:steps;margin:20px 0}
+  .plan li{counter-increment:steps;display:flex;gap:12px;align-items:center;padding:11px 13px;border-radius:12px;background:#ffffff09;color:#d9e5de;text-align:left}
+  .plan li:before{content:counter(steps);flex:0 0 25px;height:25px;display:grid;place-items:center;border-radius:50%;background:#bef264;color:#1a2e16;font-weight:900}
+  .keys{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin:16px 0}
+  kbd{padding:4px 8px;border-radius:6px;background:#ffffff12;border:1px solid #ffffff20;font:700 12px ui-monospace,monospace;color:#eaf3ed}
+  .board{width:100%;border-collapse:collapse;margin:18px 0;text-align:left;font-size:14px}
+  .board th,.board td{padding:10px 8px;border-bottom:1px solid #ffffff12}
+  .board th{color:#a3b8ac;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+  .board td:first-child{color:#bef264;font-weight:900}
+  .empty{padding:22px;color:#a3b8ac}
+  #toast{position:absolute;left:50%;top:82px;transform:translate(-50%,-8px);padding:9px 15px;border-radius:10px;background:#f4f7f5;color:#17251f;font-weight:800;opacity:0;pointer-events:none;transition:.2s;z-index:8;box-shadow:0 6px 20px #0005}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  @media(max-width:600px){#app{border-radius:15px}.card{padding:18px}.plant-btn{min-width:62px;padding:6px}.plant-btn .orb{width:20px;height:20px}.plant-btn b{font-size:10px}.plant-btn small{font-size:9px}#hud{left:9px;right:9px;top:8px;gap:5px}.stat{padding:7px 8px}.stat span{font-size:14px}#pauseBtn{padding:8px 10px}}
+  @media(max-width:600px) and (orientation:portrait){
+    body{display:block;background:#080e16}
+    #app{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0}
+    #gameStage{top:72px;bottom:130px;left:0;right:0;height:auto;aspect-ratio:auto}
+    #hud{position:fixed;top:12px;left:12px;right:12px;gap:6px}
+    .stat{padding:8px 9px}.stat small{font-size:9px}.stat span{font-size:16px}
+    #pauseBtn{padding:9px 12px}
+    #toolbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:calc(100% - 24px);gap:5px;padding:7px}
+    .plant-btn{min-width:0;flex:1;padding:7px 4px;grid-template-columns:1fr;grid-template-rows:auto auto auto;justify-items:center;text-align:center;column-gap:0;row-gap:3px}
+    .plant-btn .orb{grid-row:auto;width:22px;height:22px}
+    .plant-btn b{font-size:10px;line-height:1.05}.plant-btn small{font-size:9px}
+    #mobileHelp{display:block;position:fixed;inset:auto;left:20px;right:20px;bottom:108px;text-align:center;color:#b8c8c2;font-size:12px;line-height:1.5;pointer-events:none;z-index:2}
+    #mobileHelp span:last-child{display:none}
+    .card{padding:18px}
+  }
+</style>
+</head>
+<body>
+<main id="app">
+  <div id="gameStage">
+    <canvas id="game" width="960" height="600" aria-label="Plant versus zombie game lawn"></canvas>
+  <div id="hud">
+    <div class="stat"><small>Sun</small><span>☀ <b id="sun">150</b></span></div>
+    <div class="stat"><small>Wave</small><span id="wave">1 / 5</span></div>
+    <div class="stat"><small>Score</small><span id="score">0</span></div>
+    <button id="pauseBtn" type="button">Pause</button>
+  </div>
+  <div id="toolbar">
+    <button class="plant-btn selected" data-type="pea" type="button"><span class="orb pea"></span><b>Pea Shooter</b><small>☀ 100</small></button>
+    <button class="plant-btn" data-type="sun" type="button"><span class="orb sun"></span><b>Sunflower</b><small>☀ 50</small></button>
+    <button class="plant-btn" data-type="nut" type="button"><span class="orb nut"></span><b>Wall-nut</b><small>☀ 50</small></button>
+    <button class="plant-btn" data-type="bomb" type="button"><span class="orb bomb"></span><b>Cherry Bomb</b><small>☀ 150</small></button>
+  </div>
+  </div>
+  <div id="mobileHelp"><span>Choose a plant, then tap a grid cell.</span><span>Rotate your device for a larger lawn.</span></div>
+
+  <section class="screen active" id="menu">
+    <div class="card">
+      <div class="kicker">A tiny tower-defense adventure</div>
+      <h1>LAWN<br>DEFENSE</h1>
+      <p>Plant a team, harvest the sun, and hold the line through five zombie waves.</p>
+      <div class="actions">
+        <button class="primary" id="play" type="button">Start game</button>
+        <button id="how" type="button">How to play</button>
+        <button id="board" type="button">Leaderboard</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="how">
+    <div class="card">
+      <div class="kicker">The plan</div>
+      <h2>How to play</h2>
+      <ol class="plan">
+        <li>Choose a plant below the lawn, then click an empty grid cell.</li>
+        <li>Click falling sun to collect it. Sunflowers grow more.</li>
+        <li>Survive five waves; pea shooters fire, nuts block, cherries clear a row.</li>
+        <li>Finish a run to save your score on the local leaderboard.</li>
+      </ol>
+      <div class="keys"><kbd>1–4</kbd><span>select plant</span><kbd>Space</kbd><span>pause</span></div>
+      <button class="primary" id="howBack" type="button">Back</button>
+    </div>
+  </section>
+
+  <section class="screen" id="board">
+    <div class="card">
+      <div class="kicker">Local records</div>
+      <h2>Leaderboard</h2>
+      <div id="boardRows"></div>
+      <button class="primary" id="boardBack" type="button">Back</button>
+    </div>
+  </section>
+
+  <section class="screen" id="pause">
+    <div class="card">
+      <div class="kicker">Take a breath</div>
+      <h2>Paused</h2>
+      <p>The zombies will wait. Your lawn is safe.</p>
+      <div class="actions"><button class="primary" id="resume" type="button">Resume</button><button id="pauseMenu" type="button">Main menu</button></div>
+    </div>
+  </section>
+
+  <section class="screen" id="result">
+    <div class="card">
+      <div class="kicker">Run complete</div>
+      <h2 id="resultTitle">Lawn secured</h2>
+      <p id="resultText"></p>
+      <div id="resultBoard"></div>
+      <div class="actions"><button class="primary" id="again" type="button">Play again</button><button id="resultMenu" type="button">Main menu</button></div>
+    </div>
+  </section>
+  <div id="toast" role="status"></div>
+</main>
+<script>
+(() => {
+  'use strict';
+  // Plan: menu -> plant with sun -> defend five waves -> result and local leaderboard.
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let W = 960, H = 600, GX = 70, GY = 110, CW = 150, CH = 75;
+  const COLS = 5, ROWS = 5;
+  let layoutKey = '';
+  const TAU = Math.PI * 2;
+  const TYPES = {
+    pea: { name: 'Pea Shooter', cost: 100 },
+    sun: { name: 'Sunflower', cost: 50 },
+    nut: { name: 'Wall-nut', cost: 50 },
+    bomb: { name: 'Cherry Bomb', cost: 150 }
+  };
+  const WAVES = [
+    { count: 3, interval: 2.8, speed: 28 },
+    { count: 4, interval: 2.5, speed: 32 },
+    { count: 5, interval: 2.2, speed: 36 },
+    { count: 6, interval: 1.9, speed: 40 },
+    { count: 7, interval: 1.6, speed: 44 }
+  ];
+  const $ = id => document.getElementById(id);
+  let state = 'menu', sun = 150, score = 0, wave = 0, toSpawn = 0, spawnClock = 0;
+  let clearClock = null, ambientClock = 4, gameTime = 0, last = performance.now();
+  let selected = 'pea', plants = [], zombies = [], shots = [], suns = [], particles = [], hover = null;
+  let audio = null, toastTimer = null;
+
+  function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  }
+  function toast(message) {
+    $('toast').textContent = message;
+    $('toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1600);
+  }
+  function ensureAudio() {
+    if (!audio) {
+      try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) { audio = null; }
+    }
+    if (audio && audio.state === 'suspended') audio.resume();
+  }
+  function beep(freq, duration) {
+    if (!audio) return;
+    try {
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.035, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + duration);
+      osc.connect(gain); gain.connect(audio.destination);
+      osc.start(); osc.stop(audio.currentTime + duration);
+    } catch (_) {}
+  }
+  function loadBoard() {
+    try {
+      const value = JSON.parse(localStorage.getItem('lawnDefenseLeaderboardV1') || '[]');
+      return Array.isArray(value) ? value : [];
+    } catch (_) { return []; }
+  }
+  function saveBoard(rows) {
+    try { localStorage.setItem('lawnDefenseLeaderboardV1', JSON.stringify(rows)); } catch (_) {}
+  }
+  function boardHTML() {
+    const rows = loadBoard().slice(0, 5);
+    if (!rows.length) return '<div class="empty">No runs yet. The lawn is waiting for its first champion.</div>';
+    return '<table class="board"><thead><tr><th>#</th><th>Score</th><th>Wave</th><th>Result</th><th>Date</th></tr></thead><tbody>' +
+      rows.map((r, i) => '<tr><td>' + (i + 1) + '</td><td>' + Number(r.score || 0) + '</td><td>' + Number(r.wave || 0) + ' / 5</td><td>' + (r.result === 'Win' ? 'Win' : 'Loss') + '</td><td>' + (r.date || '') + '</td></tr>').join('') +
+      '</tbody></table>';
+  }
+  function renderBoard() {
+    $('boardRows').innerHTML = boardHTML();
+    $('resultBoard').innerHTML = boardHTML();
+  }
+  function recordRun(won) {
+    const rows = loadBoard();
+    rows.push({ score, wave: wave + 1, result: won ? 'Win' : 'Loss', date: new Date().toISOString().slice(0, 10) });
+    rows.sort((a, b) => (b.score || 0) - (a.score || 0));
+    saveBoard(rows.slice(0, 5));
+    renderBoard();
+  }
+  function updateHUD() {
+    $('sun').textContent = sun;
+    $('wave').textContent = Math.min(wave + 1, WAVES.length) + ' / ' + WAVES.length;
+    $('score').textContent = score;
+    document.querySelectorAll('.plant-btn').forEach(btn => {
+      const type = btn.dataset.type;
+      btn.classList.toggle('selected', type === selected);
+      btn.classList.toggle('poor', sun < TYPES[type].cost);
+      btn.disabled = state !== 'playing';
+    });
+  }
+  function startGame() {
+    ensureAudio();
+    plants = []; zombies = []; shots = []; suns = []; particles = []; hover = null;
+    sun = 150; score = 0; wave = 0; toSpawn = WAVES[0].count; spawnClock = 1.1;
+    clearClock = null; ambientClock = 4; gameTime = 0; selected = 'pea'; state = 'playing';
+    showScreen(null);
+    $('hud').classList.add('active'); $('toolbar').classList.add('active');
+    updateHUD(); beep(440, .08);
+  }
+  function goMenu() {
+    state = 'menu'; plants = []; zombies = []; shots = []; suns = []; particles = [];
+    $('hud').classList.remove('active'); $('toolbar').classList.remove('active');
+    showScreen('menu');
+  }
+  function togglePause() {
+    if (state === 'playing') { state = 'paused'; showScreen('pause'); }
+    else if (state === 'paused') { state = 'playing'; showScreen(null); last = performance.now(); }
+  }
+  function endGame(won) {
+    if (state !== 'playing') return;
+    if (won) score += 1000;
+    state = won ? 'won' : 'over';
+    $('resultTitle').textContent = won ? 'Lawn secured!' : 'The zombies got through';
+    $('resultText').textContent = won ? 'All five waves cleared. Final score: ' + score + '.' : 'You reached wave ' + (wave + 1) + '. Final score: ' + score + '.';
+    $('toolbar').classList.remove('active');
+    recordRun(won); showScreen('result'); beep(won ? 660 : 180, .18);
+  }
+  function burst(x, y, color) {
+    for (let i = 0; i < 9; i++) {
+      const a = Math.random() * TAU, speed = 25 + Math.random() * 65;
+      particles.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed - 20, life: .55 + Math.random() * .35, color });
+    }
+  }
+  function spawnZombie() {
+    const row = Math.floor(Math.random() * ROWS);
+    zombies.push({ row, x: W + 25 + Math.random() * 70, y: GY + row * CH + CH / 2 + 18,
+      speed: WAVES[wave].speed * (.9 + Math.random() * .2) * (W / 960), phase: Math.random() * TAU, eating: null, bite: 0, dead: false });
+  }
+  function spawnSun(x, y) {
+    suns.push({ x: x === undefined ? GX + Math.random() * (COLS * CW) : x, y: y === undefined ? -20 : y,
+      vy: (38 + Math.random() * 18) * (H / 600), life: 14, phase: Math.random() * TAU, dead: false });
+  }
+  function plantAt(col, row) {
+    if (state !== 'playing' || col < 0 || col >= COLS || row < 0 || row >= ROWS) return;
+    if (plants.some(p => !p.dead && p.col === col && p.row === row)) { toast('That cell is occupied'); return; }
+    const type = TYPES[selected];
+    if (sun < type.cost) { toast('Not enough sun — click a falling sun'); return; }
+    sun -= type.cost;
+    plants.push({ type: selected, col, row, x: GX + col * CW + CW / 2, y: GY + row * CH + CH / 2 + 18,
+      cooldown: .2, sunClock: 4, hp: selected === 'nut' ? 3 : 1, fuse: selected === 'bomb' ? 1.1 : 0, dead: false });
+    beep(520, .06); updateHUD();
+  }
+  function explode(p) {
+    p.dead = true;
+    zombies.forEach(z => {
+      if (!z.dead && z.row === p.row) { z.dead = true; score += 150; burst(z.x, z.y, '#fbbf24'); }
+    });
+    for (let i = 0; i < 24; i++) burst(p.x, p.y, i % 2 ? '#ef4444' : '#fbbf24');
+    beep(120, .16);
+  }
+  function update(dt) {
+    gameTime += dt;
+    if (toSpawn > 0) {
+      spawnClock -= dt;
+      if (spawnClock <= 0) { spawnZombie(); toSpawn--; spawnClock = WAVES[wave].interval; }
+    }
+    ambientClock -= dt;
+    if (ambientClock <= 0) { spawnSun(); ambientClock = 5 + Math.random() * 3; }
+
+    plants.forEach(p => {
+      if (p.dead) return;
+      if (p.type === 'pea') {
+        p.cooldown -= dt;
+        if (p.cooldown <= 0) {
+          const targets = zombies.filter(z => !z.dead && z.row === p.row && z.x > p.x).sort((a, b) => a.x - b.x);
+          if (targets.length) {
+            shots.push({ x: p.x + 28, y: p.y - 28, row: p.row, dead: false });
+            p.cooldown = .78; beep(620, .035);
+          }
+        }
+      } else if (p.type === 'sun') {
+        p.sunClock -= dt;
+        if (p.sunClock <= 0) { spawnSun(p.x, p.y - 48); p.sunClock = 7; }
+      } else if (p.type === 'bomb') {
+        p.fuse -= dt;
+        if (p.fuse <= 0) explode(p);
+      }
+    });
+
+    shots.forEach(s => {
+      s.x += 430 * (W / 960) * dt;
+      for (const z of zombies) {
+        if (!z.dead && z.row === s.row && Math.abs(z.x - s.x) < 38) {
+          z.dead = true; s.dead = true; score += 100; burst(z.x, z.y, '#a3e635'); beep(760, .05); break;
+        }
+      }
+      if (s.x > W + 40) s.dead = true;
+    });
+    suns.forEach(s => { s.y += s.vy * dt; s.life -= dt; if (s.y > H + 35 || s.life <= 0) s.dead = true; });
+
+    for (const z of zombies) {
+      if (z.dead) continue;
+      if (z.eating) {
+        if (z.eating.dead) { z.eating = null; z.bite = 0; }
+        else {
+          z.bite -= dt;
+          if (z.bite <= 0) {
+            z.eating.hp--; z.bite = 1.1; burst(z.eating.x, z.eating.y - 20, '#d6b28c');
+            if (z.eating.hp <= 0) { z.eating.dead = true; score += 25; }
+          }
+        }
+      } else {
+        const targets = plants.filter(p => !p.dead && p.row === z.row && p.x < z.x + 20 && z.x <= p.x + 65).sort((a, b) => b.x - a.x);
+        if (targets.length) { z.eating = targets[0]; z.bite = .6; }
+        else z.x -= z.speed * dt;
+      }
+      if (z.x < GX - 35) { endGame(false); return; }
+    }
+
+    plants = plants.filter(p => !p.dead);
+    zombies = zombies.filter(z => !z.dead);
+    shots = shots.filter(s => !s.dead);
+    suns = suns.filter(s => !s.dead);
+    particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 90 * dt; p.life -= dt; });
+    particles = particles.filter(p => p.life > 0);
+
+    if (toSpawn === 0 && zombies.length === 0) {
+      if (clearClock === null) clearClock = 3;
+      clearClock -= dt;
+      if (clearClock <= 0) {
+        if (wave === WAVES.length - 1) endGame(true);
+        else { wave++; toSpawn = WAVES[wave].count; spawnClock = 1; clearClock = null; toast('Wave ' + (wave + 1) + ' incoming'); }
+      }
+    } else clearClock = null;
+    updateHUD();
+  }
+
+  function rr(x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+  function drawPlant(p) {
+    ctx.save(); ctx.translate(p.x, p.y);
+    ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(0, 22,  thirty(30), 8, 0, 0, TAU); ctx.fill();
+    if (p.type === 'pea') {
+      ctx.strokeStyle = '#3f6212'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(0, 20); ctx.lineTo(0, -12); ctx.stroke();
+      ctx.fillStyle = '#65a30d'; ctx.beginPath(); ctx.ellipse(-15, 3, 17, 8, -.5, 0, TAU); ctx.ellipse(15, 8, 17, 8, .5, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#84cc16'; ctx.beginPath(); ctx.arc(0, -27, 23, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#1a2e16'; ctx.beginPath(); ctx.arc(-8, -32, 3, 0, TAU); ctx.arc(8, -32, 3, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#365314'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, -23, 10, .15, Math.PI - .15); ctx.stroke();
+    } else if (p.type === 'sun') {
+      ctx.strokeStyle = '#3f6212'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(0, 20); ctx.lineTo(0, -18); ctx.stroke();
+      ctx.fillStyle = '#65a30d'; ctx.beginPath(); ctx.ellipse(-16, 5, 18, 8, -.5, 0, TAU); ctx.ellipse(16, 10, 18, 8, .5, 0, TAU); ctx.fill();
+      ctx.save(); ctx.translate(0, -30);
+      for (let i = 0; i < 12; i++) { ctx.rotate(TAU / 12); ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.ellipse(0, -25, 8, 17, 0, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = '#92400e'; ctx.beginPath(); ctx.arc(0, 0, 20, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#422006'; ctx.beginPath(); ctx.arc(-7, -4, 3, 0, TAU); ctx.arc(7, -4, 3, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#422006'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 3, 8, .1, Math.PI - .1); ctx.stroke(); ctx.restore();
+    } else if (p.type === 'nut') {
+      ctx.fillStyle = '#a16207'; rr(-29, -35, 58,  sixty(60), 18); ctx.fill();
+      ctx.strokeStyle = '#713f12'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = '#422006'; ctx.beginPath(); ctx.arc(-10, -18, 4, 0, TAU); ctx.arc(10, -18, 4, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#422006'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-9, 2); ctx.quadraticCurveTo(0, 8, 9, 2); ctx.stroke();
+      if (p.hp < 3) { ctx.strokeStyle = '#713f12'; ctx.beginPath(); ctx.moveTo(18, -32); ctx.lineTo(8, -18); ctx.lineTo(20, -8); ctx.stroke(); }
+    } else {
+      ctx.strokeStyle = '#3f6212'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, -12); ctx.quadraticCurveTo(8, -35, 22, -38); ctx.stroke();
+      ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(-12, 0, 18, 0, TAU); ctx.arc(14, 0, 18, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#fecaca'; ctx.beginPath(); ctx.arc(-17, -6, 5, 0, TAU); ctx.arc(9, -6, 5, 0, TAU); ctx.fill();
+      if (p.fuse > 0) { ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(24, -40, 5 + Math.sin(gameTime * 20) * 2, 0, TAU); ctx.fill(); }
+    }
+    ctx.restore();
+  }
+  function thirty(n) { return n; }
+  function sixty(n) { return n; }
+  function drawZombie(z) {
+    ctx.save(); ctx.translate(z.x, z.y);
+    const walk = Math.sin(gameTime * 8 + z.phase) * 5;
+    ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(0, 22,  thirty(30), 8, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-8, 5); ctx.lineTo(-12 + walk, 25); ctx.moveTo(10, 5); ctx.lineTo(14 - walk, 25); ctx.stroke();
+    ctx.fillStyle = '#6d28d9'; rr(-22, - thirty(30), 44, 38, 10); ctx.fill();
+    ctx.strokeStyle = '#86efac'; ctx.lineWidth = 9;
+    ctx.beginPath(); ctx.moveTo(-15, -20); ctx.lineTo(- forty(40), -12 + walk * .3); ctx.moveTo(15, -20); ctx.lineTo(-28, -5 - walk * .3); ctx.stroke();
+    ctx.fillStyle = '#86efac'; ctx.beginPath(); ctx.arc(-4, - forty(40), 23, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#166534'; ctx.beginPath(); ctx.arc(-12, -48, 4, 0, TAU); ctx.arc(5, -48, 4, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(-12, -48, 2, 0, TAU); ctx.arc(5, -48, 2, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#166534'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-15, -32); ctx.lineTo(7, -32); ctx.stroke();
+    ctx.fillStyle = '#3f2d20'; ctx.fillRect(-18, - sixty(60), 30, 7);
+    ctx.restore();
+  }
+  function forty(n) { return n; }
+  function drawSun(s) {
+    ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(gameTime * .8 + s.phase);
+    ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 4;
+    for (let i = 0; i < 8; i++) { ctx.rotate(TAU / 8); ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(28, 0); ctx.stroke(); }
+    const g = ctx.createRadialGradient(-6, -7, 2, 0, 0, 22); g.addColorStop(0, '#fef9c3'); g.addColorStop(1, '#f59e0b');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 21, 0, TAU); ctx.fill(); ctx.restore();
+  }
+  function draw() {
+    const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#294b3d'); bg.addColorStop(1, '#102d27');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      ctx.fillStyle = (r + c) % 2 ? '#3f6f45' : '#477a49';
+      ctx.fillRect(GX + c * CW, GY + r * CH, CW, CH);
+      ctx.strokeStyle = 'rgba(220,255,210,.12)'; ctx.lineWidth = 1;
+      ctx.strokeRect(GX + c * CW, GY + r * CH, CW, CH);
+    }
+    ctx.fillStyle = '#1b352d'; ctx.fillRect(0, GY, GX, ROWS * CH); ctx.fillRect(GX + COLS * CW, GY, W - GX - COLS * CW, ROWS * CH);
+    if (state === 'playing' && hover && hover.col >= 0 && hover.col < COLS && hover.row >= 0 && hover.row < ROWS && !plants.some(p => p.col === hover.col && p.row === hover.row)) {
+      ctx.fillStyle = 'rgba(236,252,203,.18)'; ctx.fillRect(GX + hover.col * CW + 3, GY + hover.row * CH + 3, CW - 6, CH - 6);
+    }
+    suns.forEach(drawSun); plants.forEach(drawPlant); zombies.forEach(drawZombie);
+    shots.forEach(s => { ctx.fillStyle = '#a3e635'; ctx.beginPath(); ctx.arc(s.x, s.y, 8, 0, TAU); ctx.fill(); ctx.fillStyle = '#ecfccb'; ctx.beginPath(); ctx.arc(s.x - 2, s.y - 2, 3, 0, TAU); ctx.fill(); });
+    particles.forEach(p => { ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, TAU); ctx.fill(); }); ctx.globalAlpha = 1;
+  }
+  function loop(now) {
+    const dt = Math.min((now - last) / 1000, .05); last = now;
+    if (state === 'playing') update(dt);
+    draw(); requestAnimationFrame(loop);
+  }
+  function pointerPos(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+  }
+  function configureCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const portrait = window.matchMedia('(max-width: 600px) and (orientation: portrait)').matches;
+    const key = portrait + ':' + Math.round(rect.width) + ':' + Math.round(rect.height);
+    if (key === layoutKey || rect.width <= 0 || rect.height <= 0) return;
+    const oldW = W, oldH = H;
+    if (portrait) {
+      W = 600;
+      H = Math.max(600, Math.round(W * rect.height / rect.width));
+      CW = 100;
+      CH = Math.max(60, Math.min(110, Math.floor((H - 80) / ROWS)));
+      GX = (W - COLS * CW) / 2;
+      GY = Math.max(40, Math.round((H - ROWS * CH) / 2));
+    } else {
+      W = 960; H = 600; GX = 70; GY = 110; CW = 150; CH = 75;
+    }
+    canvas.width = W; canvas.height = H;
+    const sx = W / oldW, sy = H / oldH;
+    plants.forEach(p => { p.x = GX + p.col * CW + CW / 2; p.y = GY + p.row * CH + CH / 2 + 18; });
+    zombies.forEach(z => { z.x *= sx; z.y = GY + z.row * CH + CH / 2 + 18; });
+    shots.forEach(s => { s.x *= sx; s.y *= sy; });
+    suns.forEach(s => { s.x *= sx; s.y *= sy; });
+    particles.forEach(p => { p.x *= sx; p.y *= sy; });
+    hover = null;
+    layoutKey = key;
+  }
+  canvas.addEventListener('pointermove', e => { const p = pointerPos(e); hover = { col: Math.floor((p.x - GX) / CW), row: Math.floor((p.y - GY) / CH) }; });
+  canvas.addEventListener('pointerleave', () => { hover = null; });
+  canvas.addEventListener('pointerdown', e => {
+    if (state !== 'playing') return;
+    ensureAudio(); const p = pointerPos(e);
+    const s = suns.find(s => !s.dead && Math.hypot(s.x - p.x, s.y - p.y) < 36);
+    if (s) { s.dead = true; sun += 25; score += 10; burst(s.x, s.y, '#fde68a'); beep(880, .08); updateHUD(); return; }
+    plantAt(Math.floor((p.x - GX) / CW), Math.floor((p.y - GY) / CH));
+  });
+  document.querySelectorAll('.plant-btn').forEach(btn => btn.addEventListener('click', () => { selected = btn.dataset.type; updateHUD(); }));
+  $('play').addEventListener('click', startGame); $('again').addEventListener('click', startGame);
+  $('how').addEventListener('click', () => showScreen('how')); $('howBack').addEventListener('click', () => showScreen('menu'));
+  $('board').addEventListener('click', () => { renderBoard(); showScreen('board'); }); $('boardBack').addEventListener('click', () => showScreen('menu'));
+  $('pauseBtn').addEventListener('click', togglePause); $('resume').addEventListener('click', togglePause);
+  $('pauseMenu').addEventListener('click', goMenu); $('resultMenu').addEventListener('click', goMenu);
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+    if (state === 'playing' && ['1', '2', '3', '4'].includes(e.key)) { selected = ['pea', 'sun', 'nut', 'bomb'][Number(e.key) - 1]; updateHUD(); }
+  });
+  configureCanvas();
+  window.addEventListener('resize', configureCanvas);
+  renderBoard(); updateHUD(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

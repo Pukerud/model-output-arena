@@ -1247,6 +1247,21 @@ window.ARENA = {
         "03-threejs-thriller":  "providers/openai/gpt-6.3-astra/03-threejs-thriller/output.html",
       },
     },
+    {
+      provider: "llamacpp",
+      provider_display: "llama.cpp",
+      model: "nemochonk-nano-95b-heretic-mxfp4",
+      model_display: "NemoChonk Nano 95B Heretic MXFP4",
+      hosting: "local",
+      weights: "open",
+      path: "providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4",
+      added: "2026-12-18",
+      outputs: {
+        "01-car-parallax":      "providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4/01-car-parallax/output.html",
+        "02-plants-vs-zombies": "providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4/02-plants-vs-zombies/output.html",
+        "03-threejs-thriller":  "providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4/03-threejs-thriller/output.html",
+      },
+    },
 
 
 

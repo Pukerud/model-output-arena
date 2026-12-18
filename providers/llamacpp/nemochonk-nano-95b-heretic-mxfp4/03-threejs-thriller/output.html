@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thriller After Dark — Three.js</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050810;color:#f8fafc;font-family:Inter,ui-sans-serif,system-ui,sans-serif}
+  canvas{display:block}
+  .title{position:fixed;top:28px;left:32px;pointer-events:none;letter-spacing:.28em;font-weight:900;font-size:clamp(20px,3vw,38px);text-shadow:0 4px 24px #000}
+  .title span{display:block;margin-top:7px;color:#c4b5fd;font-size:10px;letter-spacing:.42em;font-weight:700}
+  .status{position:fixed;right:28px;top:30px;color:#a5b4fc;font:700 10px ui-monospace,monospace;letter-spacing:.18em;pointer-events:none}
+  .names{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);white-space:nowrap;color:#f8fafc;font-size:10px;letter-spacing:.16em;text-align:center;pointer-events:none;text-shadow:0 2px 4px #000,0 0 8px #000,0 0 16px #000;z-index:2}
+  .hint{position:fixed;left:28px;bottom:22px;color:#64748b;font-size:10px;letter-spacing:.08em;pointer-events:none}
+  #fallback{display:none;position:fixed;inset:0;place-items:center;padding:30px;text-align:center;background:#050810;color:#cbd5e1;z-index:10}
+  @media(max-width:600px){
+    .title{top:18px;left:18px;font-size:20px}
+    .status{right:18px;top:20px}
+    .names{left:16px;right:16px;bottom:14px;transform:none;white-space:normal;font-size:9px;line-height:1.6;letter-spacing:.08em}
+    .hint{left:18px;bottom:64px;font-size:9px}
+  }
+</style>
+</head>
+<body>
+<div class="title">THRILLER<span>AFTER DARK</span></div>
+<div class="status" id="status">● LIVE</div>
+<div class="hint">Drag to orbit · Space to pause</div>
+<div class="names">MICHAEL JACKSON &nbsp;·&nbsp; PEPE THE FROG &nbsp;·&nbsp; DONALD TRUMP &nbsp;·&nbsp; ELON MUSK</div>
+<div id="fallback">Three.js could not be loaded. Check the network connection and reload this file.</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script>
+if (!window.THREE) {
+  document.getElementById('fallback').style.display = 'grid';
+} else {
+(() => {
+  'use strict';
+  const TAU = Math.PI * 2;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x050810);
+  scene.fog = new THREE.FogExp2(0x050810, 0.032);
+  const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  document.body.appendChild(renderer.domElement);
+
+  const material = (color, metalness = 0, roughness = 0.5, emissive = 0x000000) =>
+    new THREE.MeshStandardMaterial({ color, metalness, roughness, emissive });
+  const mesh = (geometry, mat, parent, x = 0, y = 0, z = 0) => {
+    const m = new THREE.Mesh(geometry, mat); m.position.set(x, y, z); parent.add(m); return m;
+  };
+  const sphere = (r, mat, parent, x, y, z, sx = 1, sy = 1, sz = 1) => {
+    const m = mesh(new THREE.SphereGeometry(r, 28, 20), mat, parent, x, y, z); m.scale.set(sx, sy, sz); return m;
+  };
+  const box = (w, h, d, mat, parent, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), mat, parent, x, y, z);
+  const cylinder = (rt, rb, h, mat, parent, x, y, z, segments = 28) =>
+    mesh(new THREE.CylinderGeometry(rt, rb, h, segments), mat, parent, x, y, z);
+
+  // Stage, reflective floor, neon architecture, and atmospheric particles.
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.78, roughness: 0.22 });
+  const floor = mesh(new THREE.CylinderGeometry(8.2, 8.2, 0.28, 80), floorMat, scene, 0, -0.18, 0);
+  floor.receiveShadow = true;
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x8b5cf6, transparent: true, opacity: 0.8 });
+  const ring = mesh(new THREE.TorusGeometry(6.7, 0.025, 8, 160), ringMat, scene, 0, 0.01, 0);
+  ring.rotation.x = Math.PI / 2;
+  const innerRing = mesh(new THREE.TorusGeometry(4.9, 0.012, 8, 140), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.45 }), scene, 0, 0.015, 0);
+  innerRing.rotation.x = Math.PI / 2;
+  box(18, 8, 0.25, material(0x080d18, 0.2, 0.8), scene, 0, 3.8, -5.5);
+  const neonColors = [0x8b5cf6, 0x22d3ee, 0xf472b6, 0x8b5cf6, 0x22d3ee];
+  neonColors.forEach((color, i) => {
+    const bar = box(0.055, 5.4, 0.06, new THREE.MeshBasicMaterial({ color }), scene, -6 + i * 3, 3.5, -5.25);
+    bar.material.transparent = true; bar.material.opacity = 0.65;
+  });
+  for (let i = 0; i < 5; i++) {
+    const strip = box(2.4, 0.025, 0.04, new THREE.MeshBasicMaterial({ color: i % 2 ? 0x22d3ee : 0x8b5cf6 }), scene, -4.8 + i * 2.4, 0.03, -2.8);
+    strip.material.transparent = true; strip.material.opacity = 0.35;
+  }
+  const particleCount = 420, particlePositions = new Float32Array(particleCount * 3);
+  for (let i = 0; i < particleCount; i++) {
+    particlePositions[i * 3] = (Math.random() - 0.5) * 22;
+    particlePositions[i * 3 + 1] = Math.random() * 9;
+    particlePositions[i * 3 + 2] = (Math.random() - 0.5) * 12 - 1;
+  }
+  const particleGeo = new THREE.BufferGeometry();
+  particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+  const particles = new THREE.Points(particleGeo, new THREE.PointsMaterial({ color: 0xc4b5fd, size: 0.035, transparent: true, opacity: 0.65 }));
+  scene.add(particles);
+
+  scene.add(new THREE.AmbientLight(0x334155, 0.65));
+  scene.add(new THREE.HemisphereLight(0x8b5cf6, 0x0f172a, 0.65));
+  function spotlight(color, x, y, z, intensity) {
+    const light = new THREE.SpotLight(color, intensity, 35, Math.PI / 5, 0.55, 1);
+    light.position.set(x, y, z); light.target.position.set(0, 1.2, 0);
+    light.castShadow = true; light.shadow.mapSize.set(1024, 1024);
+    scene.add(light); scene.add(light.target); return light;
+  }
+  spotlight(0xffffff, 0, 9, 7, 2.2);
+  spotlight(0x8b5cf6, -6, 7, 4, 2.0);
+  spotlight(0x22d3ee, 6, 7, 4, 1.8);
+  spotlight(0xf472b6, 0, 6, -3, 1.3);
+  const coneMat = (color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.055, side: THREE.DoubleSide, depthWrite: false });
+  [[-5, 0x8b5cf6], [0, 0xffffff], [5, 0x22d3ee]].forEach(([x, color]) => {
+    const cone = mesh(new THREE.ConeGeometry(2.1, 8, 40, 1, true), coneMat(color), scene, x, 5.2, 1.5);
+    cone.rotation.z = x * 0.018;
+  });
+
+  function limb(parent, x, y, length, radius, mat) {
+    const pivot = new THREE.Group(); pivot.position.set(x, y, 0); parent.add(pivot);
+    const part = cylinder(radius, radius * 0.86, length, mat, pivot, 0, -length / 2, 0, 18);
+    part.castShadow = true; return pivot;
+  }
+  function addFace(head, skin, hair, type) {
+    const skinMat = material(skin, 0, 0.58), hairMat = material(hair, 0, 0.72);
+    const face = sphere(0.38, skinMat, head, 0, 0.25, 0, 1, 1.08, 0.9);
+    sphere(0.075, skinMat, head, -0.37, 0.25, 0); sphere(0.075, skinMat, head, 0.37, 0.25, 0);
+    const white = material(0xf8fafc, 0, 0.35), dark = material(0x111827, 0, 0.4);
+    [-0.13, 0.13].forEach(x => {
+      sphere(0.058, white, head, x, 0.32, 0.315, 1, 1, 0.55);
+      sphere(0.026, dark, head, x, 0.32, 0.355, 1, 1, 0.5);
+    });
+    sphere(0.07, skinMat, head, 0, 0.22, 0.37, 0.8, 1, 1);
+    box(0.18, 0.025, 0.025, dark, head, 0, 0.075, 0.355);
+    const cap = mesh(new THREE.SphereGeometry(0.405, 28, 16, 0, TAU, 0, Math.PI / 2), hairMat, head, 0, 0.39, -0.025);
+    cap.scale.set(1, 0.72, 0.95);
+    if (type === 'trump') {
+      for (let i = 0; i < 6; i++) {
+        const lock = sphere(0.16, hairMat, head, -0.28 + i * 0.11, 0.57 + Math.sin(i) * 0.035, 0.12 + (i % 2) * 0.05, 1.25, 0.55, 0.8);
+        lock.rotation.z = -0.35 + i * 0.12;
+      }
+    } else if (type === 'michael') {
+      const black = material(0x090b12, 0.15, 0.42);
+      cylinder(0.53, 0.53, 0.055, black, head, 0, 0.64, 0, 40);
+      cylinder(0.32, 0.37, 0.36, black, head, 0, 0.83, 0, 36);
+      cylinder(0.375, 0.375, 0.075, material(0x312e81), head, 0, 0.69, 0, 36);
+    } else if (type === 'musk') {
+      const side = sphere(0.19, hairMat, head, -0.19, 0.55, 0.12, 1.2, 0.5, 0.8); side.rotation.z = -0.25;
+    }
+    return face;
+  }
+  function addPepeHead(head) {
+    const green = material(0x65a30d, 0, 0.62), dark = material(0x14532d, 0, 0.5), white = material(0xf8fafc, 0, 0.35);
+    sphere(0.46, green, head, 0, 0.25, 0, 1.12, 0.86, 0.9);
+    [-0.23, 0.23].forEach(x => {
+      sphere(0.19, white, head, x, 0.52, 0.22, 1, 1, 0.75);
+      sphere(0.075, dark, head, x, 0.52, 0.37, 1, 1, 0.55);
+    });
+    sphere(0.055, dark, head, -0.12, 0.22, 0.41); sphere(0.055, dark, head, 0.12, 0.22, 0.41);
+    const mouth = mesh(new THREE.TorusGeometry(0.22, 0.018, 8, 32, Math.PI), dark, head, 0, 0.08, 0.39);
+    mouth.rotation.z = Math.PI;
+  }
+  function makeCharacter(type, x, z, index) {
+    const configs = {
+      michael: { suit: 0xb91c1c, pants: 0x111827, shirt: 0xf8fafc, tie: 0x111827, skin: 0xf0c5a8, hair: 0x111827 },
+      pepe: { suit: 0x1d4ed8, pants: 0x172554, shirt: 0xf8fafc, tie: 0xdc2626, skin: 0x65a30d, hair: 0x65a30d },
+      trump: { suit: 0x1e3a8a, pants: 0x172554, shirt: 0xf8fafc, tie: 0xdc2626, skin: 0xf2b58c, hair: 0xe7c36a },
+      musk: { suit: 0x111827, pants: 0x111827, shirt: 0xf8fafc, tie: 0x111827, skin: 0xe8b89d, hair: 0x1f2937 }
+    };
+    const c = configs[type], root = new THREE.Group(), body = new THREE.Group();
+    root.position.set(x, 0, z); root.add(body); scene.add(root);
+    const suit = material(c.suit, 0.12, 0.42), pants = material(c.pants, 0.08, 0.55);
+    const shirt = material(c.shirt, 0, 0.4), tie = material(c.tie, 0.05, 0.45), skin = material(c.skin, 0, 0.58);
+    cylinder(0.48, 0.38, 1.25, suit, body, 0, 1.95, 0, 36);
+    cylinder(0.38, 0.42, 0.35, pants, body, 0, 1.25, 0, 32);
+    box(0.29, 0.78, 0.045, shirt, body, 0, 2.05, 0.425);
+    const tieMesh = mesh(new THREE.ConeGeometry(0.095, 0.58, 4), tie, body, 0, 2.02, 0.47); tieMesh.rotation.z = Math.PI;
+    const lapelL = box(0.12, 0.66, 0.045, suit, body, -0.17, 2.16, 0.45); lapelL.rotation.z = -0.25;
+    const lapelR = box(0.12, 0.66, 0.045, suit, body, 0.17, 2.16, 0.45); lapelR.rotation.z = 0.25;
+    const head = new THREE.Group(); head.position.y = 2.85; body.add(head);
+    if (type === 'pepe') addPepeHead(head); else addFace(head, c.skin, c.hair, type);
+
+    const armL = limb(body, -0.55, 2.45, 0.62, 0.13, suit), armR = limb(body, 0.55, 2.45, 0.62, 0.13, suit);
+    const foreL = limb(armL, 0, -0.62, 0.55, 0.11, suit), foreR = limb(armR, 0, -0.62, 0.55, 0.11, suit);
+    const handMat = type === 'pepe' ? skin : material(c.skin, 0, 0.58);
+    const gloveMat = material(0xf8fafc, 0.05, 0.3);
+    const handL = sphere(0.14, handMat, foreL, 0, -0.55, 0, 0.85, 1, 0.8);
+    const glove = sphere(0.15, type === 'michael' ? gloveMat : handMat, foreR, 0, -0.55, 0, 0.9, 1, 0.85);
+    if (type === 'michael') {
+      const spark = new THREE.PointLight(0xffffff, 0.35, 1.8); glove.add(spark);
+    }
+    const legL = limb(body, -0.22, 1.25, 0.65, 0.16, pants), legR = limb(body, 0.22, 1.25, 0.65, 0.16, pants);
+    const shinL = limb(legL, 0, -0.65, 0.55, 0.13, pants), shinR = limb(legR, 0, -0.65, 0.55, 0.13, pants);
+    const shoeMat = material(0x090b12, 0.25, 0.3);
+    box(0.28, 0.16, 0.46, shoeMat, shinL, 0, -0.55, 0.12);
+    box(0.28, 0.16, 0.46, shoeMat, shinR, 0, -0.55, 0.12);
+    root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    return { root, body, head, armL, armR, foreL, foreR, legL, legR, shinL, shinR, glove, type, index };
+  }
+
+  const cast = [
+    makeCharacter('pepe', -4.5, 0, 0),
+    makeCharacter('trump', -1.5, 0, 1),
+    makeCharacter('michael', 1.5, 0.7, 2),
+    makeCharacter('musk', 4.5, 0, 3)
+  ];
+  const POSES = [
+    { lZ: -2.25, rZ: 2.25, lX: 0, rX: 0, lLeg: 0, rLeg: 0, hip: 0.12, head: 0 },
+    { lZ: -0.25, rZ: 2.65, lX: 0, rX: -1.25, lLeg: 0, rLeg: 0, hip: -0.12, head: 0.25 },
+    { lZ: -2.65, rZ: 0.25, lX: -1.25, rX: 0, lLeg: 0, rLeg: 0, hip: 0.12, head: -0.25 },
+    { lZ: -1.25, rZ: 1.25, lX: -1.1, rX: -1.1, lLeg: 0, rLeg: 0, hip: 0, head: 0 },
+    { lZ: -2.4, rZ: 2.4, lX: 0, rX: 0, lLeg: 0, rLeg: 0, hip: -0.15, head: 0 },
+    { lZ: -2.1, rZ: 2.1, lX: 0, rX: 0, lLeg: 0.15, rLeg: -0.65, hip: 0.1, head: 0.15 },
+    { lZ: -2.1, rZ: 2.1, lX: 0, rX: 0, lLeg: -0.65, rLeg: 0.15, hip: -0.1, head: -0.15 },
+    { lZ: -0.4, rZ: 0.4, lX: -0.8, rX: -0.8, lLeg: 0, rLeg: 0, hip: 0, head: 0 }
+  ];
+  const poseKeys = ['lZ', 'rZ', 'lX', 'rX', 'lLeg', 'rLeg', 'hip', 'head'];
+  function poseAt(beat) {
+    const step = ((Math.floor(beat) % 8) + 8) % 8, f = beat - Math.floor(beat), ease = f * f * (3 - 2 * f);
+    const a = POSES[step], b = POSES[(step + 1) % 8], out = {};
+    poseKeys.forEach(k => { out[k] = THREE.MathUtils.lerp(a[k] || 0, b[k] || 0, ease); });
+    return { pose: out, step, f };
+  }
+  function choreograph(c, time) {
+    const local = time - c.index * 0.12, beat = local * 2.2, { pose, step, f } = poseAt(beat);
+    c.body.position.y = Math.abs(Math.sin(beat * Math.PI)) * 0.045;
+    c.body.rotation.z = pose.hip * 0.35;
+    c.head.rotation.y = pose.head;
+    c.armL.rotation.z = pose.lZ; c.armR.rotation.z = pose.rZ;
+    c.armL.rotation.x = pose.lX; c.armR.rotation.x = pose.rX;
+    c.foreL.rotation.x = -0.22 - 0.18 * Math.sin(beat * Math.PI);
+    c.foreR.rotation.x = -0.22 - 0.18 * Math.cos(beat * Math.PI);
+    c.legL.rotation.x = pose.lLeg; c.legR.rotation.x = pose.rLeg;
+    c.shinL.rotation.x = Math.max(0, pose.lLeg) * 0.35; c.shinR.rotation.x = Math.max(0, pose.rLeg) * 0.35;
+    c.root.rotation.y = 0.12 * Math.sin(time * 0.5 + c.index) + (step === 4 ? Math.sin(f * Math.PI) * Math.PI : 0);
+    if (c.type === 'pepe') {
+      c.body.scale.y = 1 - 0.055 * Math.max(0, Math.sin(beat * Math.PI));
+      c.head.rotation.x = 0.08 * Math.sin(beat * Math.PI);
+    } else if (c.type === 'trump') {
+      c.armR.rotation.z += 0.16 * Math.sin(beat * Math.PI);
+    } else if (c.type === 'michael') {
+      c.glove.rotation.z = Math.sin(beat * Math.PI) * 0.35;
+    } else if (c.type === 'musk') {
+      c.body.rotation.x = 0.035 * Math.sin(beat * Math.PI);
+    }
+  }
+
+  let time = 0, paused = false, orbit = 0, dragging = false, previousX = 0;
+  const clock = new THREE.Clock();
+  renderer.domElement.addEventListener('pointerdown', e => { dragging = true; previousX = e.clientX; });
+  window.addEventListener('pointermove', e => { if (dragging) { orbit += (e.clientX - previousX) * 0.005; previousX = e.clientX; } });
+  window.addEventListener('pointerup', () => { dragging = false; });
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); paused = !paused; document.getElementById('status').textContent = paused ? 'Ⅱ PAUSED' : '● LIVE'; }
+  });
+  window.addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+  });
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05); if (!paused) time += dt;
+    cast.forEach(c => choreograph(c, time));
+    particles.rotation.y = time * 0.018;
+    const angle = orbit + Math.sin(time * 0.12) * 0.12;
+    const cameraDistance = Math.max(14, 8.5 / (Math.tan(camera.fov * Math.PI / 360) * camera.aspect));
+    camera.position.set(Math.sin(angle) * cameraDistance, 4.2 + Math.sin(time * 0.2) * 0.25, Math.cos(angle) * cameraDistance);
+    camera.lookAt(0, 1.8, 0);
+    renderer.render(scene, camera);
+  }
+  animate();
+})();
+}
+</script>
+</body>
+</html>

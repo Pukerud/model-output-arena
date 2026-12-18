@@ -204,6 +204,7 @@ Two independent axes are labelled:
 | OpenAI | GPT-6.2 Astra | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/openai/gpt-6.2-astra`](./providers/openai/gpt-6.2-astra) |
 | Google | Gemini 4 Neon | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/google/gemini-4-neon`](./providers/google/gemini-4-neon) |
 | OpenAI | GPT-6.3 Astra | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/openai/gpt-6.3-astra`](./providers/openai/gpt-6.3-astra) |
+| llama.cpp | NemoChonk Nano 95B Heretic MXFP4 | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4`](./providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4) |
 
 ## How outputs were generated
 
