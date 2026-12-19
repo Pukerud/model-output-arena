@@ -210,6 +210,7 @@ Two independent axes are labelled:
 | llama.cpp | NemoChonk Nano 95B Heretic MXFP4 | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4`](./providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4) |
 | Google | Gemini Helium (XHigh) | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/google/gemini-helium-xhigh`](./providers/google/gemini-helium-xhigh) |
 | Anthropic | Claude Opus 5.5 (High) | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/anthropic/claude-opus-5.5-high`](./providers/anthropic/claude-opus-5.5-high) |
+| llama.cpp | Muse Glimmer 1.5 30B Uncensored Q8_0 | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/muse-glimmer-1.5-30b-uncensored`](./providers/llamacpp/muse-glimmer-1.5-30b-uncensored) |
 
 ## How outputs were generated
 

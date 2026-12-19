@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lawn Defense — Plants vs Zombies</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Arial;background:#17230f;color:#eef7d8;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+header{width:min(1120px,98vw);display:flex;justify-content:space-between;align-items:center;padding:12px 4px}h1{font-size:26px;margin:0;letter-spacing:.04em}h1 span{color:#ffd94d}
+button{cursor:pointer;border:0;border-radius:10px;padding:9px 13px;font-weight:800;background:#ffd94d;color:#3a2700;box-shadow:0 3px 0 #b58a00}
+button:disabled{opacity:.45;cursor:not-allowed}button.ghost{background:#334d22;color:#fff;box-shadow:0 3px 0 #17230f}
+#wrap{width:min(1120px,98vw);position:relative}
+#top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#243b17;padding:10px;border-radius:14px 14px 0 0;border:1px solid #4d6e2f}
+#sun{font-size:20px;font-weight:900;color:#ffd94d}#wave,#score{font-weight:800}
+.card{display:flex;gap:8px;flex-wrap:wrap}
+.plant-card{width:108px;padding:7px;background:#1d3312;border:2px solid #5d8438;border-radius:12px;color:#fff;text-align:center}
+.plant-card.sel{outline:3px solid #ffd94d;background:#31531d}.plant-card .icon{font-size:30px}.plant-card b{display:block}.plant-card small{opacity:.85}
+canvas{width:100%;display:block;background:#6fae45;border:1px solid #4d6e2f;border-top:0;border-radius:0 0 14px 14px}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,18,4,.82);border-radius:14px;z-index:5}
+.panel{width:min(560px,92%);background:#203a14;border:2px solid #8ab84e;border-radius:18px;padding:22px;box-shadow:0 18px 60px #000;text-align:center}
+.panel h2{margin:0 0 8px;font-size:30px}.panel p{line-height:1.5;color:#d9edb8}
+.plan{text-align:left;background:#12240a;border:1px solid #4d6e2f;border-radius:12px;padding:12px 16px}
+table{width:100%;border-collapse:collapse;margin:12px 0}th,td{padding:7px;border-bottom:1px solid #4d6e2f;text-align:left}th{color:#ffd94d}
+#toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);background:#111;padding:10px 16px;border-radius:999px;font-weight:800;opacity:0;transition:.2s;z-index:6;pointer-events:none}
+footer{width:min(1120px,98vw);padding:10px;color:#b9d49a;font-size:13px}
+</style></head><body>
+<header><h1>🌻 LAWN <span>DEFENSE</span> 🧟</h1><div><button id="mute">🔊 Sound</button> <button id="pause" class="ghost">⏸ Pause</button> <button id="speed" class="ghost">▶ 1×</button></div></header>
+<div id="wrap">
+ <div id="top"><div id="sun">☀️ 150</div><div id="wave">🌊 Wave 1 / 10</div><div id="score">🏆 Score 0</div><div id="progress" style="flex:1;min-width:140px;height:10px;background:#10200a;border-radius:99px;overflow:hidden"><div id="bar" style="height:100%;width:0%;background:#ffd94d"></div></div>
+ <div class="card" id="cards"></div><button id="shovel" class="ghost">🪏 Shovel</button></div>
+ <canvas id="game" width="1120" height="620"></canvas><div id="toast"></div>
+ <div class="overlay" id="menu"><div class="panel"><h2>🌻 Plants vs Zombies</h2><p>Build a lawn, harvest sunlight, plant defenders and stop the horde before it reaches your house.</p>
+ <div class="plan"><b>📋 Plan</b><ol><li>Click a seed card, then a lawn cell to plant.</li><li>Collect ☀️ sun; Sunflowers make more.</li><li>Peashooters attack, Wall-nuts block, Snow-peas slow, Cherry Bombs clear 3×3.</li><li>Survive all 10 waves. High scores save locally.</li></ol></div>
+ <label>Your name <input id="player" value="Knut" maxlength="16" style="padding:9px;border-radius:8px;border:0;width:55%"></label><br><br>
+ <button id="start">▶ Start Game</button> <button id="how" class="ghost">🏆 Leaderboard</button>
+ <div id="board"></div></div></div>
+ <div class="overlay" id="end" style="display:none"><div class="panel"><h2 id="endTitle">Victory!</h2><p id="endText"></p><div id="finalBoard"></div><button id="again">🔁 Play Again</button> <button id="menuBtn" class="ghost">Main Menu</button></div></div>
+</div>
+<footer>Tips: plant Sunflowers early on empty rows, Wall-nuts in front of Peashooters, Cherry Bombs on clusters. Keyboard: 1–5 select plant, X shovel, Space pause.</footer>
+<script>
+const cv=document.getElementById('game'),ctx=cv.getContext('2d'),W=1120,H=620,ROWS=5,COLS=9,OX=90,OY=105,CW=112,CH=94;
+const PLANTS={
+ sunflower:{name:'Sunflower',icon:'🌻',cost:50,hp:300,cd:6,desc:'Makes sun',color:'#f2c14e'},
+ peashooter:{name:'Peashooter',icon:'🌱',cost:100,hp:300,cd:7,desc:'Shoots peas',color:'#6ecb4d'},
+ wallnut:{name:'Wall-nut',icon:'🥜',cost:50,hp:1600,cd:14,desc:'Tough blocker',color:'#c69a5b'},
+ snowpea:{name:'Snow Pea',icon:'❄️',cost:175,hp:300,cd:7,desc:'Slows zombies',color:'#8fd8ff'},
+ cherry:{name:'Cherry Bomb',icon:'🍒',cost:150,hp:9999,cd:30,desc:'3×3 explosion',color:'#ff5b6a'}};
+const ZTYPES={normal:{hp:220,speed:13,icon:'🧟',score:25},cone:{hp:520,speed:12,icon:'🧟‍♂️',score:50},bucket:{hp:980,speed:11,icon:'🪣',score:100},runner:{hp:170,speed:28,icon:'🏃',score:60}};
+let state='menu',sun=150,score=0,wave=1,kills=0,selected=null,shovelMode=false,cooldowns={},plants=[],zombies=[],peas=[],suns=[],parts=[],time=0,spawnTimer=0,waveTimer=0,spawnQueue=[],speedMult=1,paused=false,muted=false,player='Knut',waveActive=false;
+const $=id=>document.getElementById(id);const toast=m=>{const t=$('toast');t.textContent=m;t.style.opacity=1;setTimeout(()=>t.style.opacity=0,1600)};
+function beep(f=440,d=.08,type='sine'){if(muted)return;try{const a=new(window.AudioContext||window.webkitAudioContext)();const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.value=f;g.gain.value=.08;o.connect(g);g.connect(a.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.stop(a.currentTime+d)}catch(e){}}
+function loadBoard(){try{return JSON.parse(localStorage.getItem('lawnDefenseBoard')||'[]')}catch(e){return[]}}
+function renderBoard(el){const b=loadBoard();el.innerHTML='<h3>🏆 Leaderboard</h3>'+(b.length?'<table><tr><th>#</th><th>Player</th><th>Score</th><th>Wave</th><th>Date</th></tr>'+b.slice(0,8).map((r,i)=>`<tr><td>${i+1}</td><td>${r.name}</td><td>${r.score}</td><td>${r.wave}</td><td>${r.date}</td></tr>`).join('')+'</table>':'<p>No scores yet — be the first legend.</p>')}
+function saveScore(){const b=loadBoard();b.push({name:(player||'Player').slice(0,16),score,wave,date:new Date().toLocaleDateString()});b.sort((a,b2)=>b2.score-a.score);localStorage.setItem('lawnDefenseBoard',JSON.stringify(b.slice(0,20)))}
+function buildCards(){const el=$('cards');el.innerHTML='';Object.entries(PLANTS).forEach(([key,p],i)=>{const d=document.createElement('div');d.className='plant-card';d.id='card-'+key;d.innerHTML=`<div class="icon">${p.icon}</div><b>${i+1}. ${p.name}</b><small>☀️ ${p.cost} · ${p.desc}</small>`;d.onclick=()=>selectPlant(key);el.appendChild(d)})}
+function selectPlant(k){if(state!=='playing')return;const p=PLANTS[k];if(sun<p.cost)return toast('Not enough sun for '+p.name);if((cooldowns[k]||0)>time)return toast(p.name+' is recharging');selected=k;shovelMode=false;document.querySelectorAll('.plant-card').forEach(x=>x.classList.toggle('sel',x.id==='card-'+k));beep(520,.06)}
+function reset(){sun=150;score=0;wave=1;kills=0;plants=[];zombies=[];peas=[];suns=[];parts=[];cooldowns={};selected=null;shovelMode=false;spawnQueue=[];waveActive=false;time=0;paused=false;speedMult=1;$('speed').textContent='▶ 1×';startWave(1)}
+function startWave(n){wave=n;waveActive=true;spawnQueue=[];const count=4+n*2;for(let i=0;i<count;i++){let t='normal';const r=Math.random();if(n>=3&&r<.18)t='cone';if(n>=5&&r<.12)t='bucket';if(n>=4&&r<.3)t='runner';spawnQueue.push({type:t,row:Math.floor(Math.random()*ROWS),delay:i*(2.2+Math.random()*1.6)})}spawnQueue.sort((a,b)=>a.delay-b.delay);waveTimer=0;toast('🌊 Wave '+n+' incoming!')}
+function spawnSun(x,y,value=25){suns.push({x,y,value,vy:-28,life:9,ground:false})}
+function plantAt(r,c){if(r<0||r>=ROWS||c<0||c>=COLS)return;if(!selected)return;const p=PLANTS[selected];if(plants.some(x=>x.r===r&&x.c===c))return toast('Cell occupied');if(sun<p.cost)return toast('Not enough sun');const plantedKey=selected;sun-=p.cost;cooldowns[selected]=time+p.cd;plants.push({key:plantedKey,r,c,hp:p.hp,maxhp:p.hp,anim:Math.random()*6,shoot:0,sunTimer:5});selected=null;document.querySelectorAll('.plant-card').forEach(x=>x.classList.remove('sel'));beep(660,.07,'triangle');if(plantedKey==='cherry')explode(r,c)}
+function explode(r,c){parts.push({x:OX+c*CW+CW/2,y:OY+r*CH+CH/2,r:20,max:130,life:.45});zombies.forEach(z=>{if(Math.abs(z.row-r)<=1&&Math.abs(z.x-(OX+c*CW+CW/2))<CW*1.6)z.hp-=999});plants=plants.filter(p=>!(p.key==='cherry'&&p.r===r&&p.c===c));beep(120,.25,'sawtooth');toast('💥 Boom!')}
+cv.addEventListener('click',e=>{if(state!=='playing'||paused)return;const rect=cv.getBoundingClientRect(),x=(e.clientX-rect.left)*W/rect.width,y=(e.clientY-rect.top)*H/rect.height;const si=suns.findIndex(s=>Math.hypot(s.x-x,s.y-y)<30);if(si>=0){sun+=suns[si].value;score+=5;suns.splice(si,1);beep(880,.06);return}const c=Math.floor((x-OX)/CW),r=Math.floor((y-OY)/CH);if(shovelMode){plants=plants.filter(p=>!(p.r===r&&p.c===c));shovelMode=false;$('shovel').classList.remove('sel');return}plantAt(r,c)});
+$('shovel').onclick=()=>{shovelMode=!shovelMode;selected=null;$('shovel').classList.toggle('sel',shovelMode)};
+$('start').onclick=()=>{player=$('player').value.trim()||'Player';$('menu').style.display='none';state='playing';reset()};
+$('again').onclick=()=>{$('end').style.display='none';state='playing';reset()};
+$('menuBtn').onclick=()=>{$('end').style.display='none';$('menu').style.display='flex';state='menu';renderBoard($('board'))};
+$('how').onclick=()=>renderBoard($('board'));
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'▶ Resume':'⏸ Pause'};
+$('speed').onclick=()=>{speedMult=speedMult===1?2:1;$('speed').textContent=speedMult===1?'▶ 1×':'▶▶ 2×'};
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'🔇 Muted':'🔊 Sound'};
+addEventListener('keydown',e=>{if(e.key===' '){e.preventDefault();$('pause').click()}const keys=['sunflower','peashooter','wallnut','snowpea','cherry'];if(keys[+e.key-1])selectPlant(keys[+e.key-1]);if(e.key.toLowerCase()==='x')$('shovel').click()});
+function drawLawn(){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#7fbf52');g.addColorStop(1,'#5d9a3c');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){ctx.fillStyle=(r+c)%2?'rgba(255,255,255,.06)':'rgba(0,0,0,.06)';ctx.fillRect(OX+c*CW,OY+r*CH,CW,CH);ctx.strokeStyle='rgba(30,60,20,.25)';ctx.strokeRect(OX+c*CW+.5,OY+r*CH+.5,CW-1,CH-1)}
+ ctx.fillStyle='#8a5a2b';ctx.fillRect(0,OY-24,OX,H);ctx.fillStyle='#a06a35';for(let y=OY;y<H;y+=54)ctx.fillRect(0,y,OX,3);
+ ctx.fillStyle='#e8d9b8';ctx.fillRect(18,170,54,110);ctx.fillStyle='#7a3f2b';ctx.beginPath();ctx.moveTo(8,170);ctx.lineTo(45,132);ctx.lineTo(82,170);ctx.fill();
+ ctx.fillStyle='#5d9a3c';for(let i=0;i<80;i++)ctx.fillRect((i*197)%W,(i*83)%40+8,3,2)}
+function drawPlant(p){const x=OX+p.c*CW+CW/2,y=OY+p.r*CH+CH-18,bob=Math.sin(time*2+p.anim)*2;const def=PLANTS[p.key];ctx.font='42px serif';ctx.textAlign='center';ctx.fillText(p.key==='wallnut'?'🥜':p.key==='cherry'?'🍒':p.key==='snowpea'?'🌼':p.key==='sunflower'?'🌻':'🌱',x,y+bob);if(p.hp<p.maxhp){ctx.fillStyle='#222';ctx.fillRect(x-28,y-58,56,7);ctx.fillStyle=p.hp/p.maxhp>.4?'#7be04a':'#ff5b4d';ctx.fillRect(x-27,y-57,54*p.hp/p.maxhp,5)}if(p.key==='wallnut'&&p.hp<800){ctx.strokeStyle='#6b4420';ctx.beginPath();ctx.moveTo(x-14,y-38);ctx.lineTo(x+8,y-18);ctx.stroke()}}
+function drawZombie(z){const x=z.x,y=OY+z.row*CH+CH-18+Math.sin(time*4+z.seed)*2;ctx.font='46px serif';ctx.textAlign='center';ctx.fillText(z.slow>time?'🥶':ZTYPES[z.type].icon,x,y);ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(x,y+8,24,6,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#222';ctx.fillRect(x-26,y-62,52,6);ctx.fillStyle=z.hp/z.maxhp>.35?'#ffdf4d':'#ff5b4d';ctx.fillRect(x-25,y-61,50*z.hp/z.maxhp,4);if(z.eating)ctx.fillText('😬',x+22,y-28)}
+function update(dt){if(state!=='playing'||paused)return;time+=dt;if(Math.random()<dt*.12)spawnSun(OX+Math.random()*(COLS*CW),OY+Math.random()*(ROWS*CH),25);
+ // spawning
+ if(waveActive&&spawnQueue.length){waveTimer+=dt;while(spawnQueue.length&&spawnQueue[0].delay<=waveTimer){const s=spawnQueue.shift();const t=ZTYPES[s.type];zombies.push({type:s.type,row:s.row,x:W+40,hp:t.hp,maxhp:t.hp,speed:t.speed,seed:Math.random()*6,slow:0,eating:false,attackCd:0})}}
+ plants.forEach(p=>{p.anim+=dt*2;if(p.key==='sunflower'){p.sunTimer-=dt;if(p.sunTimer<=0){p.sunTimer=9+Math.random()*3;spawnSun(OX+p.c*CW+CW/2,OY+p.r*CH+30,25)}}if((p.key==='peashooter'||p.key==='snowpea')&&zombies.some(z=>z.row===p.r&&z.x>OX+p.c*CW&&z.x<W+40)){p.shoot-=dt;if(p.shoot<=0){p.shoot=.85;peas.push({x:OX+p.c*CW+CW-8,y:OY+p.r*CH+CH-42,row:p.r,snow:p.key==='snowpea',hp:20});beep(340,.04)}}});
+ zombies.forEach(z=>{const target=plants.find(p=>p.r===z.row&&OX+p.c*CW+CW-12>z.x-22&&OX+p.c*CW<z.x+22);if(target){z.eating=true;z.attackCd-=dt;if(z.attackCd<=0){z.attackCd=.7;target.hp-=18;if(target.key==='cherry')explode(target.r,target.c)}}else{z.eating=false;z.x-=z.speed*(z.slow>time?.45:1)*dt}});
+ peas.forEach(pe=>{pe.x+=360*dt;const hit=zombies.find(z=>z.row===pe.row&&Math.abs(z.x-pe.x)<24);if(hit){hit.hp-=pe.hp;if(pe.snow)hit.slow=time+3;parts.push({x:pe.x,y:pe.y,r:8,max:22,life:.2});pe.dead=true;beep(500,.04)}});
+ zombies=zombies.filter(z=>{if(z.hp<=0){kills++;score+=ZTYPES[z.type].score;parts.push({x:z.x,y:OY+z.row*CH+40,r:14,max:42,life:.4});return false}return true});
+ plants=plants.filter(p=>p.hp>0);peas=peas.filter(p=>!p.dead&&p.x<W+20);
+ suns.forEach(s=>{if(!s.ground){s.y+=s.vy*dt;s.vy+=60*dt;if(s.vy>0)s.ground=true}s.life-=dt});suns=suns.filter(s=>s.life>0);
+ parts.forEach(p=>{p.life-=dt;p.r+=(p.max-p.r)*dt*4});parts=parts.filter(p=>p.life>0);
+ if(zombies.some(z=>z.x<OX+8)){state='over';saveScore();$('endTitle').textContent='🧟 They ate your brains!';$('endText').textContent=`Wave ${wave} · ${kills} zombies defeated · Score ${score}`;renderBoard($('finalBoard'));$('end').style.display='flex';beep(160,.4,'sawtooth')}
+ if(waveActive&&!spawnQueue.length&&!zombies.length){waveActive=false;score+=200;if(wave>=10){state='over';saveScore();$('endTitle').textContent='🏆 Victory! Lawn saved!';$('endText').textContent=`All 10 waves cleared! Final score ${score}`;renderBoard($('finalBoard'));$('end').style.display='flex'}else{toast('Wave cleared! +200 bonus');setTimeout(()=>{if(state==='playing')startWave(wave+1)},1800)}}}
+function draw(){ctx.clearRect(0,0,W,H);drawLawn();plants.forEach(drawPlant);peas.forEach(p=>{ctx.font='24px serif';ctx.textAlign='center';ctx.fillText(p.snow?'🔵':'🟢',p.x,p.y)});zombies.forEach(drawZombie);suns.forEach(s=>{ctx.font='34px serif';ctx.textAlign='center';ctx.fillText('☀️',s.x,s.y);ctx.fillStyle='rgba(255,217,77,.25)';ctx.beginPath();ctx.arc(s.x,s.y,22,0,Math.PI*2);ctx.fill()});parts.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life*2);ctx.fillStyle='rgba(255,220,120,.8)';ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1});
+ $('sun').textContent='☀️ '+sun;$('wave').textContent=`🌊 Wave ${wave} / 10`;$('score').textContent=`🏆 Score ${score}`;const done=waveActive?100-(spawnQueue.length+zombies.length)*4:100;$('bar').style.width=Math.max(0,Math.min(100,state==='playing'?((wave-1)*10+(waveActive?0:10)):0))+'%';
+ Object.entries(cooldowns).forEach(([k,t])=>{const el=$('card-'+k);if(el)el.style.opacity=t>time?.55:1})}
+let last=performance.now();function loop(now){const dt=Math.min(.05,(now-last)/1000)*speedMult;last=now;update(dt);draw();requestAnimationFrame(loop)}
+buildCards();renderBoard($('board'));requestAnimationFrame(loop);
+</script></body></html>

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thriller — Cinematic Three.js Tribute</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#05060a;font-family:system-ui;color:#fff}#ui{position:fixed;left:16px;top:14px;z-index:2;text-shadow:0 2px 10px #000;pointer-events:none}h1{margin:0;font-size:24px;letter-spacing:.08em}#ui p{margin:6px 0 0;opacity:.85;font-size:13px}#ctl{position:fixed;right:16px;top:14px;z-index:2;display:flex;gap:8px}button{padding:9px 12px;border:0;border-radius:10px;font-weight:800;background:#ffdf4d;color:#201400;cursor:pointer}#sub{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);font-size:clamp(20px,3.4vw,38px);font-weight:900;letter-spacing:.06em;text-shadow:0 4px 18px #000,0 0 30px #ffdf4d88;z-index:2;pointer-events:none;text-align:center}</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script></head>
+<body><div id="ui"><h1>🎃 THRILLER</h1><p>Stylized tribute dancers · drag to orbit · scroll to zoom · <b>Space</b> = dance / <b>F</b> = finale</p></div><div id="ctl"><button id="dance">💃 Dance!</button><button id="cam">🎥 Camera</button><button id="fin">🌕 Finale</button></div><div id="sub">IT'S CLOSE TO MIDNIGHT…</div>
+<script type="module">
+import * as THREE from 'three';import {OrbitControls} from 'three/addons/controls/OrbitControls.js';import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x070812);scene.fog=new THREE.FogExp2(0x0a0a18,.028);
+const pmrem=new THREE.PMREMGenerator(renderer);scene.environment=pmrem.fromScene(new RoomEnvironment(),.04).texture;
+const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(9,5.2,11);
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.4,0);controls.enableDamping=true;controls.maxPolarAngle=Math.PI*.49;controls.minDistance=5;controls.maxDistance=26;
+// Lights: moon key, purple/blue stage washes, warm practicals
+scene.add(new THREE.AmbientLight(0x334,1.2));
+const moon=new THREE.DirectionalLight(0xbfd4ff,2.2);moon.position.set(-8,14,-6);moon.castShadow=true;moon.shadow.mapSize.set(2048,2048);moon.shadow.camera.left=-12;moon.shadow.camera.right=12;moon.shadow.camera.top=12;moon.shadow.camera.bottom=-12;scene.add(moon);
+const spotA=new THREE.SpotLight(0xffdf4d,300,40,.5,.45,1.6);spotA.position.set(6,9,5);spotA.target.position.set(0,1,0);spotA.castShadow=true;scene.add(spotA,spotA.target);
+const spotB=new THREE.SpotLight(0xb46cff,260,40,.55,.5,1.6);spotB.position.set(-7,8,6);spotB.target.position.set(0,1,0);scene.add(spotB,spotB.target);
+const fill=new THREE.PointLight(0x4488ff,60,30);fill.position.set(0,4,-6);scene.add(fill);
+const mat=(c,r=.55,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+function mesh(geo,m,x=0,y=0,z=0,parent=scene){const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function limb(parent,x,y,z,geo,m){const pivot=new THREE.Group();pivot.position.set(x,y,z);parent.add(pivot);const o=new THREE.Mesh(geo,m);o.castShadow=true;pivot.add(o);return pivot}
+// Stage: moonlit graveyard dance floor
+const floor=mesh(new THREE.CircleGeometry(16,64),mat(0x1c2530,.9),0,0,0);floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;
+const danceFloor=mesh(new THREE.BoxGeometry(11,.16,6.4),new THREE.MeshStandardMaterial({color:0x2a1e3a,roughness:.25,metalness:.35}),0,.08,0);danceFloor.receiveShadow=true;
+for(let i=0;i<8;i++){const tile=mesh(new THREE.BoxGeometry(1.22,.02,.92),new THREE.MeshStandardMaterial({color:i%2?0x3a2a55:0x241a38,roughness:.3,metalness:.3}),-5.2+i*1.48,.17,2.4);tile.receiveShadow=true}
+const moonDisc=mesh(new THREE.CircleGeometry(2.6,48),new THREE.MeshBasicMaterial({color:0xf3e6b8}),-9,8.5,-12);moonDisc.lookAt(0,2,0);
+const moonGlow=new THREE.Mesh(new THREE.CircleGeometry(3.4,48),new THREE.MeshBasicMaterial({color:0xffe9a8,transparent:true,opacity:.18}));moonGlow.position.copy(moonDisc.position);moonGlow.lookAt(0,2,0);scene.add(moonGlow);
+function tomb(x,z,ry=0){const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);const s=mesh(new THREE.BoxGeometry(1,.9,.28),mat(0x8d99a6,.85),0,.45,0,g);s.geometry.translate(0,0,0);mesh(new THREE.CylinderGeometry(.5,.5,.28,24,1,false,0,Math.PI),mat(0x8d99a6,.85),0,.9,0,g).rotation.x=Math.PI/2;mesh(new THREE.BoxGeometry(1.1,.18,.5),mat(0x5b6672,.9),0,.09,0,g)}
+[[-6,-3.5,.3],[-5.2,-4.6,-.2],[6.2,-3.8,-.4],[5.4,-4.9,.2],[-7,1.5,.5],[7.2,1.2,-.3]].forEach(([x,z,r])=>tomb(x,z,r));
+function tree(x,z){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);mesh(new THREE.CylinderGeometry(.16,.3,3.4,8),mat(0x241a16,.95),0,1.7,0,g);for(let i=0;i<5;i++){const b=mesh(new THREE.CylinderGeometry(.05,.09,1.6,6),mat(0x241a16,.95),Math.cos(i*1.3)*.8,3.1+Math.sin(i)*.3,Math.sin(i*1.3)*.8,g);b.rotation.z=Math.cos(i*1.3)*.9;b.rotation.x=Math.sin(i*1.3)*.7}}
+tree(-8,-2);tree(8.5,-1.5);tree(-7.5,4.5);
+// Pumpkins + fog pools
+function pumpkin(x,z){const g=new THREE.Group();g.position.set(x,.3,z);scene.add(g);for(let i=0;i<7;i++){const s=mesh(new THREE.SphereGeometry(.34,12,10),mat(0xd96a12,.65),Math.cos(i/7*Math.PI*2)*.16,0,Math.sin(i/7*Math.PI*2)*.16,g);s.scale.y=.75}mesh(new THREE.CylinderGeometry(.05,.07,.25,6),mat(0x2d5a1f,.9),0,.35,0,g)}
+pumpkin(-4.5,3.2);pumpkin(4.6,3.4);pumpkin(-3.4,-3.4);
+for(let i=0;i<8;i++){const f=new THREE.Mesh(new THREE.PlaneGeometry(3+Math.random()*3,1.2),new THREE.MeshBasicMaterial({color:0x9db8ff,transparent:true,opacity:.05,depthWrite:false}));f.rotation.x=-Math.PI/2;f.position.set(-8+i*2.2,.06,-2+Math.sin(i)*2);scene.add(f)}
+// Character builder: stylized, distinct silhouettes/accessories, no photographic likeness claim
+function makeDancer(cfg){const root=new THREE.Group();root.position.set(cfg.x,0,cfg.z);scene.add(root);const skin=mat(cfg.skin,.6);
+ const hips=new THREE.Group();hips.position.y=.95;root.add(hips);
+ const torso=mesh(new THREE.CapsuleGeometry(.26,.55,6,14),mat(cfg.outfit,.5,.1),0,.55,0,hips);
+ const jacket=mesh(new THREE.CylinderGeometry(.31,.27,.55,14,1,true),new THREE.MeshStandardMaterial({color:cfg.jacket,roughness:.35,metalness:.25,side:THREE.DoubleSide}),0,.55,0,hips);
+ if(cfg.glove){const glove=mesh(new THREE.SphereGeometry(.11,12,10),mat(0xffffff,.35),.42,.72,.1,hips);glove.scale.set(1,.7,1.2)}
+ const head=new THREE.Group();head.position.y=1.18;hips.add(head);const skull=mesh(new THREE.SphereGeometry(.21,20,16),skin,0,.12,0,head);skull.scale.y=1.12;
+ mesh(new THREE.SphereGeometry(.19,16,12),mat(cfg.hair,.8),0,.26,-.02,head).scale.set(1,.55,1);
+ const eyes=mat(0x111111,.3);[-.07,.07].forEach(x=>mesh(new THREE.SphereGeometry(.022,8,8),eyes,x,.15,.19,head));
+ if(cfg.hat==='fedora'){mesh(new THREE.CylinderGeometry(.23,.25,.1,20),mat(0x111111,.5),0,.38,0,head);mesh(new THREE.CylinderGeometry(.16,.18,.18,20),mat(0x111111,.5),0,.48,0,head)}
+ if(cfg.hat==='cap'){mesh(new THREE.SphereGeometry(.21,16,10,0,Math.PI*2,0,Math.PI/2),mat(0xcc2222,.6),0,.22,0,head);mesh(new THREE.BoxGeometry(.28,.03,.18),mat(0xcc2222,.6),0,.22,.24,head)}
+ if(cfg.hat==='crown'){const cr=mesh(new THREE.CylinderGeometry(.15,.17,.13,12),new THREE.MeshStandardMaterial({color:0xffc400,metalness:.85,roughness:.25}),0,.4,0,head);for(let i=0;i<6;i++)mesh(new THREE.ConeGeometry(.03,.09,6),cr.material,Math.cos(i/6*Math.PI*2)*.14,.5,Math.sin(i/6*Math.PI*2)*.14,head)}
+ if(cfg.frog){mesh(new THREE.SphereGeometry(.055,10,8),mat(0x7ed957,.5),-.09,.26,.16,head);mesh(new THREE.SphereGeometry(.055,10,8),mat(0x7ed957,.5),.09,.26,.16,head)}
+ const armGeo=new THREE.CapsuleGeometry(.075,.5,4,10);armGeo.translate(0,-.28,0);const legGeo=new THREE.CapsuleGeometry(.09,.5,4,10);legGeo.translate(0,-.28,0);
+ const armL=limb(hips,-.38,.88,0,armGeo,mat(cfg.outfit,.5));const armR=limb(hips,.38,.88,0,armGeo,mat(cfg.outfit,.5));
+ const legL=limb(root,-.14,.92,0,legGeo,mat(cfg.pants,.65));const legR=limb(root,.14,.92,0,legGeo,mat(cfg.pants,.65));
+ const shoeL=mesh(new THREE.BoxGeometry(.16,.09,.3),mat(cfg.shoes,.4),-.14,.05,.06,root);const shoeR=mesh(new THREE.BoxGeometry(.16,.09,.3),mat(cfg.shoes,.4),.14,.05,.06,root);
+ return {root,hips,head,armL,armR,legL,legR,phase:cfg.phase||0,cfg};}
+const dancers=[
+ makeDancer({x:-3.6,z:.6,skin:0x6b4a33,hair:0x111111,outfit:0x171717,jacket:0x222222,pants:0x111111,shoes:0xffffff,glove:true,phase:0}), // MJ-inspired: fedora, single white glove
+ makeDancer({x:-1.2,z:-.4,skin:0x7ed957,hair:0x5cb832,outfit:0x3f9e2f,jacket:0x4caf3f,pants:0x2e7d32,shoes:0xffffff,frog:true,phase:.4}), // Pepe-inspired green frog
+ makeDancer({x:1.3,z:.5,skin:0xe8b08a,hair:0xe0d9c8,outfit:0x2244aa,jacket:0x2244aa,pants:0x222233,shoes:0x111111,hat:'crown',phase:.8}), // Trump-inspired: suit + gold crown
+ makeDancer({x:3.6,z:-.5,skin:0xd9a97e,hair:0x2a2118,outfit:0x333333,jacket:0x555555,pants:0x222222,shoes:0xeeeeee,hat:'cap',phase:1.2})]; // Musk-inspired: cap + tech jacket
+// Backup zombie dancers for depth
+const extras=[];for(let i=0;i<6;i++){const d=makeDancer({x:-5+i*2,z:-2.2-Math.abs(i-2.5)*.25,skin:0x9fb08a,hair:0x555544,outfit:0x3a4a3a,jacket:0x4a5a4a,pants:0x333333,shoes:0x222222,phase:i*.5});extras.push(d)}
+// Choreography: zombie shuffle, arm raises, knee bends, spin finale
+const clock=new THREE.Clock();let dancing=true,finale=false,camMode=0;const lyrics=['IT\'S CLOSE TO MIDNIGHT…','AND I\'M GOING TO…','THE GRAVEYARD','THE MONSTERS ARE THRIVING','AND I\'M GOING TO…','TRANSFORM INTO A…','THRILLER! 🕺'];let lyricIdx=0;
+function pose(d,t){const p=d.phase,beat=Math.sin(t*4.2+p),shuffle=Math.sin(t*2.1+p),raise=Math.max(0,Math.sin(t*4.2+p+Math.PI/2));
+ d.root.position.y=Math.abs(Math.sin(t*4.2+p))*.04;d.root.rotation.y=finale?Math.sin(t*.8+p)*1.2:Math.sin(t*.6+p)*.18;
+ d.hips.rotation.x=.12+beat*.06;d.hips.position.y=.95+beat*.03;d.head.rotation.z=beat*.08;d.head.rotation.x=.1;
+ d.armL.rotation.z=2.4+raise*.5+beat*.15;d.armL.rotation.x=-.4+shuffle*.25; // raised, clawed
+ d.armR.rotation.z=-2.4-raise*.5-beat*.15;d.armR.rotation.x=-.4-shuffle*.25;
+ d.legL.rotation.x=shuffle*.45;d.legR.rotation.x=-shuffle*.45;d.legL.rotation.z=.06;d.legR.rotation.z=-.06;
+ if(d.cfg.glove)d.armR.rotation.x=-1.1+beat*.2; // signature glove arm out
+ if(finale){d.armL.rotation.z=3.0;d.armR.rotation.z=-3.0;d.hips.rotation.x=.3}}
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
+ if(dancing){[...dancers,...extras].forEach(d=>pose(d,t));if(Math.floor(t*1.4)!==Math.floor((t-dt)*1.4)){lyricIdx=(lyricIdx+1)%lyrics.length;document.getElementById('sub').textContent=lyrics[lyricIdx]}}
+ spotA.position.x=6+Math.sin(t*.7)*3;spotB.position.x=-7+Math.cos(t*.6)*3;moonGlow.material.opacity=.14+Math.sin(t*.8)*.04;
+ if(camMode===1)camera.position.set(Math.sin(t*.25)*10,3.5+Math.sin(t*.4),Math.cos(t*.25)*10);else if(camMode===2)camera.position.lerp(new THREE.Vector3(0,2.2,8.5),.02);
+ controls.update();renderer.render(scene,camera)}
+$('dance').onclick=()=>{dancing=!dancing;$('dance').textContent=dancing?'💃 Dance!':'⏸ Hold'};
+$('cam').onclick=()=>{camMode=(camMode+1)%3;toastCam()};
+$('fin').onclick=()=>{finale=!finale;document.getElementById('sub').textContent=finale?'🌕 FINALE! THRILLER!':'IT\'S CLOSE TO MIDNIGHT…'};
+function toastCam(){document.getElementById('sub').textContent=['🎥 Orbit camera','🎥 Cinematic orbit','🎥 Front stage'][camMode]}
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();$('dance').click()}if(e.key.toLowerCase()==='f')$('fin').click()});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+animate();
+</script></body></html>
