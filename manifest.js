@@ -1296,6 +1296,22 @@ window.ARENA = {
 
 
 
+    {
+      provider: "llamacpp",
+      provider_display: "llama.cpp",
+      model: "muse-glimmer-1.5-30b-uncensored",
+      model_display: "Muse Glimmer 1.5 30B Uncensored Q8_0",
+      hosting: "local",
+      weights: "open",
+      path: "providers/llamacpp/muse-glimmer-1.5-30b-uncensored",
+      added: "2026-12-19",
+      outputs: {
+        "01-car-parallax":      "providers/llamacpp/muse-glimmer-1.5-30b-uncensored/01-car-parallax/output.html",
+        "02-plants-vs-zombies": "providers/llamacpp/muse-glimmer-1.5-30b-uncensored/02-plants-vs-zombies/output.html",
+        "03-threejs-thriller":  "providers/llamacpp/muse-glimmer-1.5-30b-uncensored/03-threejs-thriller/output.html",
+      },
+    },
+
   ]
 };
 

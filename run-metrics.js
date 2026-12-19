@@ -161,6 +161,29 @@ window.ARENA_RUN_METRICS = {
       "total_tokens": null
     }
   },
+  "providers/llamacpp/muse-glimmer-1.5-30b-uncensored": {
+    "schema_version": 1,
+    "provider": "llamacpp",
+    "model": "muse-glimmer-1.5-30b-uncensored",
+    "scope": "three-prompt-run",
+    "test_ids": [
+      "01-car-parallax",
+      "02-plants-vs-zombies",
+      "03-threejs-thriller"
+    ],
+    "status": "completed",
+    "started_at": "2026-12-19T10:20:54.733Z",
+    "completed_at": "2026-12-19T10:32:31.227Z",
+    "duration_ms": 696494,
+    "usage": {
+      "coverage": "unavailable",
+      "source": "",
+      "reason": "session_status reports rounded per-turn tokens with cache usage reported separately; no cumulative whole-run token ledger was exposed",
+      "input_tokens": null,
+      "output_tokens": null,
+      "total_tokens": null
+    }
+  },
   "providers/llamacpp/nemochonk-nano-95b-heretic-mxfp4": {
     "schema_version": 1,
     "provider": "llamacpp",
