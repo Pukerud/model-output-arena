@@ -211,6 +211,7 @@ Two independent axes are labelled:
 | Google | Gemini Helium (XHigh) | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/google/gemini-helium-xhigh`](./providers/google/gemini-helium-xhigh) |
 | Anthropic | Claude Opus 5.5 (High) | ☁️&nbsp;API | 🔒&nbsp;Proprietary | [`providers/anthropic/claude-opus-5.5-high`](./providers/anthropic/claude-opus-5.5-high) |
 | llama.cpp | Muse Glimmer 1.5 30B Uncensored Q8_0 | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/muse-glimmer-1.5-30b-uncensored`](./providers/llamacpp/muse-glimmer-1.5-30b-uncensored) |
+| llama.cpp | Hy4.1 Flash Unbound IQ2_M | 🖥️&nbsp;Local | 🔓&nbsp;Open&#8209;weights | [`providers/llamacpp/hy4.1-flash-unbound-iq2-m`](./providers/llamacpp/hy4.1-flash-unbound-iq2-m) |
 
 ## How outputs were generated
 

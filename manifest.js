@@ -1312,6 +1312,22 @@ window.ARENA = {
       },
     },
 
+    {
+      provider: "llamacpp",
+      provider_display: "llama.cpp",
+      model: "hy4.1-flash-unbound-iq2-m",
+      model_display: "Hy4.1 Flash Unbound IQ2_M",
+      hosting: "local",
+      weights: "open",
+      path: "providers/llamacpp/hy4.1-flash-unbound-iq2-m",
+      added: "2026-12-28",
+      outputs: {
+        "01-car-parallax":      "providers/llamacpp/hy4.1-flash-unbound-iq2-m/01-car-parallax/output.html",
+        "02-plants-vs-zombies": "providers/llamacpp/hy4.1-flash-unbound-iq2-m/02-plants-vs-zombies/output.html",
+        "03-threejs-thriller":  "providers/llamacpp/hy4.1-flash-unbound-iq2-m/03-threejs-thriller/output.html",
+      },
+    },
+
   ]
 };
 
